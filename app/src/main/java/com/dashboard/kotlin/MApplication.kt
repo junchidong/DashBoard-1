@@ -1,6 +1,7 @@
 package com.dashboard.kotlin
 
 import android.app.Application
+import com.dashboard.kotlin.clashhelper.RootShellHelper
 import com.tencent.mmkv.MMKV
 import com.topjohnwu.superuser.Shell
 import java.io.File
@@ -12,10 +13,7 @@ class MApplication : Application() {
     }
 
     init {
-        Shell.setDefaultBuilder(
-            Shell.Builder.create()
-                .setInitializers(Shell.Initializer::class.java)
-        )
+        Shell.setDefaultBuilder(RootShellHelper.createBuilder())
         Shell.enableLegacyStderrRedirection = true
     }
 

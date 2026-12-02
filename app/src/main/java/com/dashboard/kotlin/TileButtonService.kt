@@ -5,7 +5,7 @@ import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
 import android.util.Log
 import com.dashboard.kotlin.clashhelper.ClashStatus
-import com.topjohnwu.superuser.Shell
+import com.dashboard.kotlin.clashhelper.RootShellHelper
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -34,20 +34,18 @@ class TileButtonService : TileService() {
             tile.updateTile()
         }
         serviceScope.launch {
-            val hasSu = (Shell.isAppGrantedRoot() == true) ||
-                Shell.getShell().isRoot ||
-                Shell.cmd("su -c 'exit'").exec().isSuccess
-            val status = if (hasSu) ClashStatus.getRunStatus() else null
+            val hasSu = RootShellHelper.ensureRootShell(forceVerify = true)
+            val status = if (hasSu) {
+                ClashStatus.resetOpsShellIfInvalid()
+                ClashStatus.getRunStatus()
+            } else {
+                null
+            }
             withContext(Dispatchers.Main) {
                 qsTile?.let { tile ->
-                    if (!hasSu) {
-                        tile.state = Tile.STATE_UNAVAILABLE
-                        tile.icon = Icon.createWithResource(
-                            applicationContext,
-                            R.drawable.ic_service_not_running
-                        )
-                        tile.updateTile()
-                    } else if (status != null) {
+                    if (!hasSu || status == null) {
+                        applyNoRoot(tile)
+                    } else {
                         applyStatus(tile, status)
                     }
                 }
@@ -64,7 +62,31 @@ class TileButtonService : TileService() {
         statusJob?.cancel()
         statusJob = serviceScope.launch {
             var lastStatus: ClashStatus.Status? = null
+            var lastNoRoot = false
+            var needForceVerify = !ClashStatus.isCmdRunning
+
             while (isActive) {
+                val hasSu = RootShellHelper.ensureRootShell(forceVerify = needForceVerify)
+                needForceVerify = false
+
+                if (!hasSu) {
+                    if (!lastNoRoot) {
+                        lastNoRoot = true
+                        lastStatus = null
+                        withContext(Dispatchers.Main) {
+                            qsTile?.let { tile -> applyNoRoot(tile) }
+                        }
+                    }
+                    delay(1500L)
+                    needForceVerify = true
+                    continue
+                }
+
+                if (lastNoRoot) {
+                    lastNoRoot = false
+                    ClashStatus.onRootRestored()
+                }
+
                 val seenEpoch = ClashStatus.statusEpoch
                 val status = ClashStatus.getRunStatus()
                 if (status != lastStatus) {
@@ -101,6 +123,15 @@ class TileButtonService : TileService() {
             tile.updateTile()
         }
         clickJob = serviceScope.launch {
+            val hasSu = RootShellHelper.ensureRootShell(forceVerify = true)
+            if (!hasSu) {
+                withContext(Dispatchers.Main) {
+                    qsTile?.let { tile -> applyNoRoot(tile) }
+                }
+                return@launch
+            }
+            ClashStatus.resetOpsShellIfInvalid()
+
             runCatching {
                 when (ClashStatus.getRunStatus()) {
                     ClashStatus.Status.CmdRunning -> Unit
@@ -130,6 +161,16 @@ class TileButtonService : TileService() {
         clickJob?.cancel()
         serviceScope.cancel()
         super.onDestroy()
+    }
+
+    private fun applyNoRoot(tile: Tile) {
+        tile.label = getString(R.string.app_name)
+        tile.state = Tile.STATE_UNAVAILABLE
+        tile.icon = Icon.createWithResource(
+            applicationContext,
+            R.drawable.ic_service_not_running
+        )
+        tile.updateTile()
     }
 
     private fun applyStatus(tile: Tile, status: ClashStatus.Status) {

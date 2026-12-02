@@ -33,14 +33,28 @@ object ClashStatus {
 
     private fun getOrCreateOpsShell(): Shell {
         val current = opsShell
-        if (current != null && current.isAlive) {
+        if (current != null && current.isAlive && current.isRoot) {
             return current
         }
         runCatching { current?.close() }
-        return Shell.Builder.create()
-            .setInitializers(Shell.Initializer::class.java)
-            .build()
+        return RootShellHelper.buildDedicatedShell()
             .also { opsShell = it }
+    }
+
+    fun resetOpsShellIfInvalid() {
+        val current = opsShell ?: return
+        if (!current.isAlive || !current.isRoot) {
+            runCatching { current.close() }
+            if (opsShell === current) {
+                opsShell = null
+            }
+        }
+    }
+
+    fun onRootRestored() {
+        resetOpsShellIfInvalid()
+        ClashConfig.invalidateCache()
+        notifyStatusChanged()
     }
 
     private suspend fun execOnOpsShell(vararg cmds: String): Shell.Result =
@@ -48,7 +62,7 @@ object ClashStatus {
             withContext(Dispatchers.IO) {
                 var shell = getOrCreateOpsShell()
                 var res = shell.newJob().add(*cmds).to(ArrayList<String>(), ArrayList<String>()).exec()
-                if (!shell.isAlive) {
+                if (!shell.isAlive || !shell.isRoot) {
                     runCatching { shell.close() }
                     if (opsShell === shell) {
                         opsShell = null

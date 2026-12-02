@@ -2,7 +2,6 @@ package com.dashboard.kotlin
 
 import android.annotation.SuppressLint
 import android.app.AlertDialog
-import android.content.Intent
 import android.graphics.Color
 import android.graphics.PorterDuff
 import android.graphics.Typeface
@@ -29,10 +28,11 @@ import com.dashboard.kotlin.MApplication.Companion.KV
 import com.dashboard.kotlin.clashhelper.ClashConfig
 import com.dashboard.kotlin.clashhelper.ClashStatus
 import com.dashboard.kotlin.clashhelper.CommandHelper
+import com.dashboard.kotlin.clashhelper.RootShellHelper
 import com.dashboard.kotlin.clashhelper.WebUI
 import com.dashboard.kotlin.databinding.FragmentMainPageBinding
-import com.topjohnwu.superuser.Shell
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.first
 import org.json.JSONObject
 import java.util.Locale
@@ -43,6 +43,10 @@ import kotlin.math.roundToInt
 class MainPage : Fragment(), androidx.appcompat.widget.Toolbar.OnMenuItemClickListener,
     View.OnLongClickListener {
 
+    private enum class MainCardState {
+        NoRoot, CmdRunning, Running, Stop
+    }
+
     private var _binding: FragmentMainPageBinding? = null
     private val binding get() = _binding!!
     private var autoReturnAfterCmd = false
@@ -51,6 +55,11 @@ class MainPage : Fragment(), androidx.appcompat.widget.Toolbar.OnMenuItemClickLi
     private var isDetectingWebUI = false
     private var isSwitchingTun = false
     private var webUiMismatchDialog: AlertDialog? = null
+
+    @Volatile
+    private var hasRootAccess = false
+    private var lastCardState: MainCardState? = null
+    private val rootRetrySignal = MutableSharedFlow<Unit>(extraBufferCapacity = 2)
 
     override fun onCreateView(
         inflater: LayoutInflater, container: ViewGroup?,
@@ -64,9 +73,12 @@ class MainPage : Fragment(), androidx.appcompat.widget.Toolbar.OnMenuItemClickLi
         super.onDestroyView()
         autoReturnJob?.cancel()
         autoReturnJob = null
+        runningStatusScope?.cancel()
+        runningStatusScope = null
         webUiMismatchDialog?.dismiss()
         webUiMismatchDialog = null
         isDetectingWebUI = false
+        lastCardState = null
         _binding = null
     }
 
@@ -80,14 +92,14 @@ class MainPage : Fragment(), androidx.appcompat.widget.Toolbar.OnMenuItemClickLi
                 "-V" +
                 BuildConfig.VERSION_NAME.replace(Regex(".r.+$"), "")
         initTunBadgeStyle()
-        viewLifecycleOwner.lifecycleScope.launch {
-            val enabled = withContext(Dispatchers.IO) { ClashConfig.tunEnabled }
-            if (_binding != null) {
-                updateTunBadge(enabled)
-            }
-        }
+
         binding.layoutToolbarTitle.setOnLongClickListener { v ->
             v.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+            if (!hasRootAccess) {
+                Toast.makeText(context, "暂无 Root 权限", Toast.LENGTH_SHORT).show()
+                rootRetrySignal.tryEmit(Unit)
+                return@setOnLongClickListener true
+            }
             if (ClashStatus.isCmdRunning || isSwitchingTun) {
                 Toast.makeText(context, "正在执行其他命令，请稍候", Toast.LENGTH_SHORT).show()
                 return@setOnLongClickListener true
@@ -193,43 +205,13 @@ class MainPage : Fragment(), androidx.appcompat.widget.Toolbar.OnMenuItemClickLi
             }
         }
 
-        // 异步校验 Root 权限，禁止在主线程同步阻塞派生 su 进程
-        viewLifecycleOwner.lifecycleScope.launch {
-            val initialSu = withContext(Dispatchers.IO) {
-                (Shell.isAppGrantedRoot() == true) || Shell.getShell().isRoot
-            }
-            if (!initialSu && _binding != null && isAdded) {
-                binding.layoutButtons.run {
-                    clashStatus.setCardBackgroundColor(
-                        ResourcesCompat.getColor(resources, R.color.error, context?.theme)
-                    )
-                    clashStatusIcon.setImageDrawable(
-                        ResourcesCompat.getDrawable(
-                            resources,
-                            R.drawable.ic_service_not_running,
-                            context?.theme
-                        )
-                    )
-                    clashStatusText.text = getString(R.string.sui_disable)
-                    resourcesStatusText.visibility = View.GONE
-                }
-
-                while (isActive) {
-                    val hasSu = withContext(Dispatchers.IO) {
-                        (Shell.isAppGrantedRoot() == true) ||
-                            Shell.cmd("su -c 'exit'").exec().isSuccess
-                    }
-                    if (hasSu) {
-                        restartApp()
-                        break
-                    }
-                    delay(2 * 1000)
-                }
-            }
-        }
-
         binding.layoutButtons.run {
             clashStatus.setOnClickListener {
+                if (!hasRootAccess) {
+                    Toast.makeText(context, "正在重新检测 Root 权限...", Toast.LENGTH_SHORT).show()
+                    rootRetrySignal.tryEmit(Unit)
+                    return@setOnClickListener
+                }
                 autoReturnJob?.cancel()
                 pendingReturnPage = binding.layoutPages.viewPager.currentItem
                 autoReturnAfterCmd = true
@@ -237,6 +219,11 @@ class MainPage : Fragment(), androidx.appcompat.widget.Toolbar.OnMenuItemClickLi
             }
             clashStatus.setOnLongClickListener { v ->
                 v.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                if (!hasRootAccess) {
+                    Toast.makeText(context, "暂无 Root 权限", Toast.LENGTH_SHORT).show()
+                    rootRetrySignal.tryEmit(Unit)
+                    return@setOnLongClickListener true
+                }
                 if (ClashStatus.isCmdRunning || !v.isClickable) {
                     Toast.makeText(context, "正在执行其他命令，请稍候", Toast.LENGTH_SHORT).show()
                     return@setOnLongClickListener true
@@ -302,6 +289,7 @@ class MainPage : Fragment(), androidx.appcompat.widget.Toolbar.OnMenuItemClickLi
 
         viewLifecycleOwner.lifecycleScope.launch(Dispatchers.Main) {
             delay(200)
+            if (_binding == null || !isAdded) return@launch
             if (!webViewPrewarmed) {
                 webViewPrewarmed = true
                 // 仅在进程内首次进入主页时预热 Chromium 内核并立即销毁临时视图，避免重复创建孤立实例
@@ -430,6 +418,8 @@ class MainPage : Fragment(), androidx.appcompat.widget.Toolbar.OnMenuItemClickLi
 
     private fun startStatusScope() {
         ClashStatus.startGetStatus { statusText ->
+            val b = _binding ?: return@startGetStatus
+            if (!isAdded) return@startGetStatus
             runCatching {
                 val jsonObject = JSONObject(statusText)
                 val upText: String =
@@ -438,7 +428,7 @@ class MainPage : Fragment(), androidx.appcompat.widget.Toolbar.OnMenuItemClickLi
                     compactSpeed(CommandHelper.autoUnitForSpeed(jsonObject.optString("down")))
                 val res = CommandHelper.autoUnitForSize(jsonObject.optString("RES"))
                 val cpu = jsonObject.optString("CPU")
-                binding.layoutButtons.resourcesStatusText.text =
+                b.layoutButtons.resourcesStatusText.text =
                     getString(R.string.netspeed_status_text).format(
                         upText,
                         downText,
@@ -481,14 +471,61 @@ class MainPage : Fragment(), androidx.appcompat.widget.Toolbar.OnMenuItemClickLi
         Log.d("onResume", "MainPageResume")
 
         runningStatusScope?.cancel()
-        runningStatusScope = lifecycleScope.launch {
-            var lastStatus: ClashStatus.Status? = null
+        runningStatusScope = viewLifecycleOwner.lifecycleScope.launch {
             var lastTunEnabled: Boolean? = null
             var lastTunCheckEpoch = -1L
             var lastViewPage: Int? = null
+            var needForceVerifyRoot = true
+
             while (isActive) {
+                val rootOk = withContext(Dispatchers.IO) {
+                    RootShellHelper.ensureRootShell(forceVerify = needForceVerifyRoot)
+                }
+                needForceVerifyRoot = false
+
+                if (!isActive || _binding == null || !isAdded) break
+
+                if (!rootOk) {
+                    hasRootAccess = false
+                    if (lastCardState != MainCardState.NoRoot) {
+                        lastCardState = MainCardState.NoRoot
+                        stopStatusScope()
+                        binding.layoutButtons.run {
+                            clashStatus.isClickable = true
+                            clashStatus.setCardBackgroundColor(
+                                ResourcesCompat.getColor(resources, R.color.error, context?.theme)
+                            )
+                            clashStatusIcon.setImageDrawable(
+                                ResourcesCompat.getDrawable(
+                                    resources,
+                                    R.drawable.ic_service_not_running,
+                                    context?.theme
+                                )
+                            )
+                            clashStatusText.text = getString(R.string.sui_disable)
+                            resourcesStatusText.visibility = View.GONE
+                        }
+                    }
+                    withTimeoutOrNull(3000L) {
+                        rootRetrySignal.first()
+                    }
+                    needForceVerifyRoot = true
+                    continue
+                }
+
+                if (!hasRootAccess) {
+                    hasRootAccess = true
+                    withContext(Dispatchers.IO) {
+                        ClashStatus.onRootRestored()
+                    }
+                    lastTunEnabled = null
+                    lastTunCheckEpoch = -1L
+                }
+
                 val seenEpoch = ClashStatus.statusEpoch
                 val status = ClashStatus.getRunStatus()
+                if (!isActive || _binding == null || !isAdded) break
+
                 // 命令执行期间仅在首次或状态 epoch 变更时同步 TUN 徽标，避免高频无效磁盘/锁探测
                 if (lastTunEnabled == null || status != ClashStatus.Status.CmdRunning || seenEpoch != lastTunCheckEpoch) {
                     val tunEnabled = withContext(Dispatchers.IO) { ClashConfig.tunEnabled }
@@ -498,14 +535,25 @@ class MainPage : Fragment(), androidx.appcompat.widget.Toolbar.OnMenuItemClickLi
                         updateTunBadge(tunEnabled)
                     }
                 }
-                if (lastStatus == status) {
+
+                val nextCardState = when (status) {
+                    ClashStatus.Status.CmdRunning -> MainCardState.CmdRunning
+                    ClashStatus.Status.Running -> MainCardState.Running
+                    ClashStatus.Status.Stop -> MainCardState.Stop
+                }
+
+                if (lastCardState == nextCardState) {
+                    if (nextCardState == MainCardState.Running) {
+                        startStatusScope()
+                    }
                     val waitMs = if (status == ClashStatus.Status.CmdRunning || ClashStatus.isCmdRunning) 350L else 500L
                     withTimeoutOrNull(waitMs) {
                         ClashStatus.statusSignal.first { it != seenEpoch }
                     }
                     continue
                 }
-                lastStatus = status
+
+                lastCardState = nextCardState
 
                 binding.layoutButtons.run {
                     clashStatus.isClickable = status != ClashStatus.Status.CmdRunning
@@ -574,23 +622,12 @@ class MainPage : Fragment(), androidx.appcompat.widget.Toolbar.OnMenuItemClickLi
         }
     }
 
-    private fun restartApp() {
-        val act = activity ?: return
-        val pkgCtx = act.baseContext ?: return
-        val intent = pkgCtx.packageManager?.getLaunchIntentForPackage(pkgCtx.packageName) ?: return
-        intent.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP)
-        intent.putExtra("REBOOT", "reboot")
-        startActivity(intent)
-    }
-
     override fun onMenuItemClick(item: MenuItem): Boolean =
         when (item.itemId) {
             R.id.menu_update_kernel -> {
                 viewLifecycleOwner.lifecycleScope.launch {
                     val hasSu = withContext(Dispatchers.IO) {
-                        (Shell.isAppGrantedRoot() == true) ||
-                            Shell.getShell().isRoot ||
-                            Shell.cmd("su -c 'exit'").exec().isSuccess
+                        RootShellHelper.ensureRootShell(forceVerify = false)
                     }
                     if (!isAdded || _binding == null) return@launch
                     val status = ClashStatus.getRunStatus()
