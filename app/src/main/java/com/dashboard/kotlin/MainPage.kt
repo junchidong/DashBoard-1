@@ -469,6 +469,7 @@ class MainPage : Fragment(), androidx.appcompat.widget.Toolbar.OnMenuItemClickLi
     override fun onResume() {
         super.onResume()
         Log.d("onResume", "MainPageResume")
+        if ((activity as? MainActivity)?.isLaunchingQsTileWebView == true) return
 
         runningStatusScope?.cancel()
         runningStatusScope = viewLifecycleOwner.lifecycleScope.launch {

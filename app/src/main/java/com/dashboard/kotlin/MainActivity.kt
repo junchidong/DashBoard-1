@@ -15,7 +15,14 @@ import androidx.navigation.fragment.NavHostFragment
 import kotlinx.coroutines.launch
 
 class MainActivity : AppCompatActivity() {
+    @Volatile
+    internal var isLaunchingQsTileWebView: Boolean = false
+
     override fun onCreate(savedInstanceState: Bundle?) {
+        val isQsLaunch = savedInstanceState == null && isQsTilePreferencesIntent(intent)
+        if (isQsLaunch) {
+            isLaunchingQsTileWebView = true
+        }
         super.onCreate(savedInstanceState)
         WindowCompat.setDecorFitsSystemWindows(window, false)
         setContentView(R.layout.activity_main)
@@ -30,7 +37,8 @@ class MainActivity : AppCompatActivity() {
         }
         ViewCompat.requestApplyInsets(rootView)
 
-        if (savedInstanceState == null) {
+        if (isQsLaunch) {
+            findViewById<View>(R.id.fragmentContainerView).visibility = View.INVISIBLE
             handleQsTileIntent(intent)
         }
     }
@@ -41,17 +49,25 @@ class MainActivity : AppCompatActivity() {
         handleQsTileIntent(intent)
     }
 
-    private fun handleQsTileIntent(targetIntent: Intent?) {
-        if (targetIntent?.action != TileService.ACTION_QS_TILE_PREFERENCES) return
+    private fun isQsTilePreferencesIntent(targetIntent: Intent?): Boolean {
+        if (targetIntent?.action != TileService.ACTION_QS_TILE_PREFERENCES) return false
         val componentName = IntentCompat.getParcelableExtra(
             targetIntent,
             Intent.EXTRA_COMPONENT_NAME,
             ComponentName::class.java
         )
+        return componentName?.className == TileButtonService::class.java.name
+    }
 
-        if (componentName?.className == TileButtonService::class.java.name) {
-            // 在协程 IO 中读取控制端口与密钥并构造带参数面板链接，避免主线程读取 ClashConfig
-            lifecycleScope.launch {
+    private fun handleQsTileIntent(targetIntent: Intent?) {
+        if (!isQsTilePreferencesIntent(targetIntent)) return
+        val navContainer = findViewById<View>(R.id.fragmentContainerView)
+        isLaunchingQsTileWebView = true
+        navContainer.visibility = View.INVISIBLE
+
+        // 在协程 IO 中读取控制端口与密钥并构造带参数面板链接，避免主线程读取 ClashConfig
+        lifecycleScope.launch {
+            try {
                 val bundle = WebViewPage.getWebViewBundle(this@MainActivity)
                 if (isFinishing || isDestroyed) return@launch
                 val navHostFragment =
@@ -64,6 +80,11 @@ class MainActivity : AppCompatActivity() {
                             bundle
                         )
                     }
+                }
+            } finally {
+                isLaunchingQsTileWebView = false
+                if (!isFinishing && !isDestroyed) {
+                    navContainer.visibility = View.VISIBLE
                 }
             }
         }
