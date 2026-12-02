@@ -11,6 +11,7 @@ import com.dashboard.kotlin.databinding.FragmentLogBinding
 open class BaseLogPage : Fragment() {
     private var _binding: FragmentLogBinding? = null
     protected val binding get() = _binding!!
+    protected val bindingOrNull get() = _binding
 
     override fun onCreateView(
         inflater: LayoutInflater,

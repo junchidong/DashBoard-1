@@ -8,14 +8,17 @@ plugins {
     alias(libs.plugins.kotlin.android)
 }
 
+val upstreamCommitCount = System.getenv("UPSTREAM_COMMIT_COUNT")?.trim()?.toIntOrNull()
+val upstreamHash = System.getenv("UPSTREAM_HASH")?.trim()?.takeIf { it.isNotEmpty() }
+
 val gitCommitCountProvider: Provider<Int> by extra(
-    providers.exec {
+    upstreamCommitCount?.let { providers.provider { it } } ?: providers.exec {
         commandLine("git", "rev-list", "HEAD", "--count")
     }.standardOutput.asText.map { it.trim().toIntOrNull() ?: 0 }
 )
 
 val gitHashProvider: Provider<String> by extra(
-    providers.exec {
+    upstreamHash?.let { providers.provider { it } } ?: providers.exec {
         commandLine("git", "rev-parse", "--verify", "--short", "HEAD")
     }.standardOutput.asText.map { it.trim() }
 )
@@ -23,23 +26,16 @@ val gitHashProvider: Provider<String> by extra(
 android {
     namespace = "com.dashboard.kotlin"
     compileSdk = 36
-    ndkVersion = "22.1.7171670"
 
     defaultConfig {
         applicationId = "com.dashboard.kotlin"
-        minSdk = 33
+        minSdk = 29
         //noinspection OldTargetApi
         targetSdk = 34
         versionCode = gitCommitCountProvider.get()
         versionName = "5.5"
         versionNameSuffix = ".r${gitCommitCountProvider.get()}.${gitHashProvider.get()}"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        externalNativeBuild {
-            cmake {
-                cppFlags("-std=c++20")
-                abiFilters("arm64-v8a")
-            }
-        }
         ndk {
             abiFilters.add("arm64-v8a")
         }
@@ -55,12 +51,11 @@ android {
     buildTypes {
         release {
             signingConfig = signingConfig ?: signingConfigs.getByName("debug")
-            isMinifyEnabled = false
-            isShrinkResources = false
-            // proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
         debug {
-            applicationIdSuffix = ".debug"
         }
     }
     compileOptions {
@@ -69,12 +64,6 @@ android {
     }
     kotlin.compilerOptions {
         jvmTarget.set(JvmTarget.JVM_17)
-    }
-    externalNativeBuild {
-        cmake {
-            version = "3.18.1"
-            path = file("./src/cpp/CMakeLists.txt")
-        }
     }
     buildFeatures {
         viewBinding = true

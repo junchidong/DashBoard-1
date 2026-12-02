@@ -6,7 +6,6 @@ constraintlayout = "2.2.1"
 gson = "2.13.2"
 kotlin = "2.3.0"
 libsu = "6.0.0"
-busybox = "5.0.0"
 material = "1.13.0"
 mmkv = "2.3.0"
 navigation = "2.9.6"
@@ -20,7 +19,6 @@ androidx-navigation-fragment-ktx = {group = "androidx.navigation", name = "navig
 androidx-navigation-ui-ktx = {group = "androidx.navigation", name = "navigation-ui-ktx", version.ref = "navigation"}
 androidx-swiperefreshlayout = {group = "androidx.swiperefreshlayout", name = "swiperefreshlayout", version.ref = "swiperefreshlayout"}
 gson = {group = "com.google.code.gson", name = "gson", version.ref = "gson"}
-libsu-busybox = {group = "com.github.topjohnwu.libsu", name = "busybox", version.ref = "busybox"}
 libsu-core = {group = "com.github.topjohnwu.libsu", name = "core", version.ref = "libsu"}
 libsu-service = {group = "com.github.topjohnwu.libsu", name = "service", version.ref = "libsu"}
 libsu-nio = {group = "com.github.topjohnwu.libsu", name = "nio", version.ref = "libsu"}
@@ -29,7 +27,7 @@ mmkv-static = {group = "com.tencent", name = "mmkv-static", version.ref = "mmkv"
 okhttp = {group = "com.squareup.okhttp3", name = "okhttp", version.ref = "okhttp"}
 
 [bundles]
-libsu = ["libsu-core", "libsu-service", "libsu-nio", "libsu-busybox"]
+libsu = ["libsu-core", "libsu-service", "libsu-nio"]
 
 [plugins]
 android-application = {id = "com.android.application", version.ref = "agp"}

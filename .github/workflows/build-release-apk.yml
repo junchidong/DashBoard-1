@@ -1,0 +1,184 @@
+name: Build Release APK
+
+on:
+  push:
+    branches: [ "main", "master", "my-changes" ]
+    tags: [ "v*" ]
+    paths-ignore:
+      - "**.md"
+      - ".gitbook/**"
+      - "LICENSE"
+  workflow_dispatch:
+    inputs:
+      upstream_commit_count:
+        description: "锁定版本号提交计数（默认 222）"
+        required: false
+        default: "222"
+      upstream_hash:
+        description: "锁定版本号短哈希（默认 f1f6491）"
+        required: false
+        default: "f1f6491"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-release-apk-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "17"
+          cache: gradle
+
+      - name: Decode & Verify Release Keystore
+        shell: bash
+        env:
+          KEYSTORE_B64: ${{ secrets.RELEASE_KEYSTORE_B64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          for var in KEYSTORE_B64 KEYSTORE_PASSWORD KEY_ALIAS KEY_PASSWORD; do
+            if [ -z "${!var// }" ]; then
+              echo "::error::缺少必填 Secret: $var"
+              exit 1
+            fi
+          done
+
+          mkdir -p "$RUNNER_TEMP/sign"
+          KS_FILE="$RUNNER_TEMP/sign/release.keystore"
+          printf '%s' "$KEYSTORE_B64" | tr -d '[:space:]' | base64 -d > "$KS_FILE"
+          test -s "$KS_FILE"
+
+          keytool -list -keystore "$KS_FILE" -alias "$KEY_ALIAS" -storepass "$KEYSTORE_PASSWORD" >/dev/null
+          echo "[PASS] 正式密钥库与凭据预检通过"
+
+      - name: Build Release APK with Gradle
+        shell: bash
+        env:
+          UPSTREAM_COMMIT_COUNT: ${{ inputs.upstream_commit_count || '222' }}
+          UPSTREAM_HASH: ${{ inputs.upstream_hash || 'f1f6491' }}
+        run: |
+          set -euo pipefail
+          sed -i 's/\r$//' ./gradlew
+          chmod +x ./gradlew
+          ./gradlew assembleRelease --no-daemon
+
+      - name: Align (16KB), Sign (v1 + v2 + v3), Guard & Summary
+        shell: bash
+        env:
+          KEYSTORE_PATH: ${{ runner.temp }}/sign/release.keystore
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          BT_DIR="$SDK_ROOT/build-tools/35.0.0"
+          if [ ! -x "$BT_DIR/zipalign" ] || [ ! -x "$BT_DIR/apksigner" ]; then
+            BT_DIR="$(dirname "$(find "$SDK_ROOT/build-tools" -name zipalign -type f 2>/dev/null | sort -V | tail -n 1)")"
+          fi
+
+          ZIPALIGN="$BT_DIR/zipalign"
+          APKSIGNER="$BT_DIR/apksigner"
+          test -x "$ZIPALIGN"
+          test -x "$APKSIGNER"
+          echo "Using build-tools: $BT_DIR"
+
+          BUILT_APK="$(find app/build/outputs/apk/release -maxdepth 1 -name '*.apk' -type f -printf '%T@ %p\n' | sort -nr | head -n 1 | cut -d' ' -f2-)"
+          if [ -z "$BUILT_APK" ]; then
+            echo "::error::未在 app/build/outputs/apk/release 找到生成的 APK"
+            exit 1
+          fi
+
+          mkdir -p "$RUNNER_TEMP/tmp" "$RUNNER_TEMP/out"
+          UNSIGNED_APK="$RUNNER_TEMP/tmp/unsigned.apk"
+          ALIGNED_APK="$RUNNER_TEMP/tmp/aligned.apk"
+          RAW_NAME="$(basename "$BUILT_APK")"
+          OUT_NAME="${RAW_NAME/-unsigned.apk/.apk}"
+          FINAL_APK="$RUNNER_TEMP/out/$OUT_NAME"
+
+          cp "$BUILT_APK" "$UNSIGNED_APK"
+          zip -qd "$UNSIGNED_APK" 'META-INF/*.SF' 'META-INF/*.RSA' 'META-INF/*.DSA' 'META-INF/*.EC' 2>/dev/null || true
+
+          "$ZIPALIGN" -f -P 16 4 "$UNSIGNED_APK" "$ALIGNED_APK"
+
+          "$APKSIGNER" sign \
+            --ks "$KEYSTORE_PATH" \
+            --ks-key-alias "$KEY_ALIAS" \
+            --ks-pass "pass:$KEYSTORE_PASSWORD" \
+            --key-pass "pass:$KEY_PASSWORD" \
+            --v1-signing-enabled true \
+            --v2-signing-enabled true \
+            --v3-signing-enabled true \
+            --out "$FINAL_APK" \
+            "$ALIGNED_APK"
+
+          # 1. 复核 16KB/4KB 页对齐
+          "$ZIPALIGN" -c -P 16 4 "$FINAL_APK"
+          echo "[PASS] 16KB/4KB 页对齐通过"
+
+          # 2. 防呆自检：拦截误引入 libbusybox.so
+          if unzip -l "$FINAL_APK" | grep -q 'libbusybox\.so'; then
+            echo "::error::检测到多余的 libbusybox.so，请检查 gradle/libs.versions.toml 是否被还原！"
+            exit 1
+          fi
+
+          # 3. 严格复核 v1 + v2 + v3 签名
+          VERIFY_OUT="$("$APKSIGNER" verify --verbose --print-certs --min-sdk-version 21 "$FINAL_APK")"
+          printf '%s\n' "$VERIFY_OUT"
+
+          APK_SIZE="$(du -h "$FINAL_APK" | cut -f1)"
+          APK_SHA256="$(sha256sum "$FINAL_APK" | awk '{print $1}')"
+          CERT_SHA256="$(printf '%s\n' "$VERIFY_OUT" | grep -m1 'Signer #1 certificate SHA-256 digest:' | awk -F': ' '{print $2}')"
+          SO_LIST="$(unzip -l "$FINAL_APK" | awk '$4 ~ /^lib\// {print "- `" $4 "` (" $1 " bytes)"}')"
+          SCHEME_LIST="$(printf '%s\n' "$VERIFY_OUT" | grep 'Verified using v[123] scheme' | sed 's/^/- /')"
+
+          {
+            echo "## DashBoard Release APK 构建摘要"
+            echo ""
+            echo "| 项目 | 值 |"
+            echo "| --- | --- |"
+            echo "| 文件名 | \`$OUT_NAME\` |"
+            echo "| 体积 | **$APK_SIZE** |"
+            echo "| 16KB 页对齐 | 通过 (\`-P 16 4\`) |"
+            echo "| APK SHA-256 | \`$APK_SHA256\` |"
+            echo "| 签名证书 SHA-256 | \`$CERT_SHA256\` |"
+            echo ""
+            echo "### 签名方案校验"
+            printf '%s\n' "$SCHEME_LIST"
+            echo ""
+            echo "### 内置原生库（\`lib/\`）"
+            printf '%s\n' "$SO_LIST"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload Release APK Artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: DashBoard-Release-APK
+          path: ${{ runner.temp }}/out/*.apk
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Publish to GitHub Release on Tag
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: ${{ runner.temp }}/out/*.apk
+          generate_release_notes: true

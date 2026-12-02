@@ -20,10 +20,44 @@
 # hide the original source file name.
 #-renamesourcefileattribute SourceFile
 
+# 保留泛型、内部类与运行时可见注解，确保 R8 FullMode 下 Gson/反射/AndroidX 正常运行
+-keepattributes Signature,InnerClasses,EnclosingMethod,RuntimeVisibleAnnotations
 
-#####方法名等混淆指定配置
--obfuscationdictionary dictionary.txt
-#####类名混淆指定配置
--classobfuscationdictionary dictionary.txt
-#####包名混淆指定配置
--packageobfuscationdictionary dictionary.txt
+# 保留测速页 ViewPager2 / RecyclerView 反射字段，防止 R8 混淆导致滑动阈值失效
+-keep class androidx.viewpager2.widget.ViewPager2 {
+    androidx.recyclerview.widget.RecyclerView mRecyclerView;
+}
+-keep class androidx.recyclerview.widget.RecyclerView {
+    int mTouchSlop;
+}
+
+# 保留 WebUI 枚举常量名与枚举入口，保证与 .panel_name / MMKV KV 双向匹配一致
+-keep enum com.dashboard.kotlin.clashhelper.WebUI { *; }
+
+# 保留 MMKV Native/JNI 方法与配置类
+-keep class com.tencent.mmkv.** { *; }
+-dontwarn com.tencent.mmkv.**
+
+# 保留 KernelLogPage WebSocket JSON 实体类
+-keep class com.dashboard.kotlin.KernelLogPage$WSLog { *; }
+
+# 保留 Fragment 基类及子类构造（防止 R8 FullMode 将基类抽象化或裁剪 ViewPager2/NavHost 构造器）
+-keep public class androidx.fragment.app.Fragment {
+    public <init>();
+}
+-keep public class * extends androidx.fragment.app.Fragment {
+    public <init>();
+}
+-keepclassmembers class * extends androidx.fragment.app.Fragment {
+    public <init>(...);
+}
+
+# 保留 Manifest 核心组件入口
+-keep class com.dashboard.kotlin.MainActivity { *; }
+-keep class com.dashboard.kotlin.TileButtonService { *; }
+-keep class com.dashboard.kotlin.MApplication { *; }
+
+# 保留 libsu Shell 初始化器（通过 Shell$Builder.setInitializers 反射实例化）
+-keep class * extends com.topjohnwu.superuser.Shell$Initializer {
+    public <init>();
+}

@@ -1,17 +1,13 @@
 package com.dashboard.kotlin
 
 import android.app.Application
-import android.content.Intent
-import com.dashboard.kotlin.su.MRootService
-import com.dashboard.kotlin.su.RootConnection
 import com.tencent.mmkv.MMKV
 import com.topjohnwu.superuser.Shell
-import com.topjohnwu.superuser.ipc.RootService
-
+import java.io.File
 
 class MApplication : Application() {
     companion object {
-        lateinit var GExternalCacheDir: String
+        lateinit var internalCacheDir: File
         lateinit var KV: MMKV
     }
 
@@ -25,7 +21,7 @@ class MApplication : Application() {
 
     override fun onCreate() {
         super.onCreate()
-        GExternalCacheDir = applicationContext.externalCacheDir.toString()
+        internalCacheDir = applicationContext.cacheDir
         MMKV.initialize(applicationContext)
         KV = MMKV.defaultMMKV(MMKV.MULTI_PROCESS_MODE, null)
     }

@@ -39,7 +39,20 @@
             app:exitAnim="@anim/nav_default_exit_anim"
             app:popEnterAnim="@anim/nav_default_pop_enter_anim"
             app:popExitAnim="@anim/nav_default_pop_exit_anim" />
-        <action android:id="@+id/action_mainPage_to_noRootFragment" app:destination="@id/noRootFragment"/>
+        <action
+            android:id="@+id/action_mainPage_to_wifiConfPage"
+            app:destination="@id/wifiConfPage"
+            app:enterAnim="@anim/nav_default_enter_anim"
+            app:exitAnim="@anim/nav_default_exit_anim"
+            app:popEnterAnim="@anim/nav_default_pop_enter_anim"
+            app:popExitAnim="@anim/nav_default_pop_exit_anim" />
+        <action
+            android:id="@+id/action_mainPage_to_packagesConfPage"
+            app:destination="@id/packagesConfPage"
+            app:enterAnim="@anim/nav_default_enter_anim"
+            app:exitAnim="@anim/nav_default_exit_anim"
+            app:popEnterAnim="@anim/nav_default_pop_enter_anim"
+            app:popExitAnim="@anim/nav_default_pop_exit_anim" />
     </fragment>
     <fragment
         android:id="@+id/webViewPage"
@@ -58,10 +71,13 @@
         android:label="fragment_speed_test_page"
         tools:layout="@layout/fragment_speed_test_page" />
     <fragment
-        android:id="@+id/noRootFragment"
-        android:name="com.dashboard.kotlin.NoRootFragment"
-        android:label="fragment_no_root"
-        tools:layout="@layout/fragment_no_root" >
-        <action android:id="@+id/action_noRootFragment_to_mainPage" app:destination="@id/mainPage"/>
-    </fragment>
+        android:id="@+id/wifiConfPage"
+        android:name="com.dashboard.kotlin.WifiConfPage"
+        android:label="fragment_wifi_conf_page"
+        tools:layout="@layout/fragment_wifi_conf_page" />
+    <fragment
+        android:id="@+id/packagesConfPage"
+        android:name="com.dashboard.kotlin.PackagesConfPage"
+        android:label="fragment_packages_conf_page"
+        tools:layout="@layout/fragment_packages_conf_page" />
 </navigation>

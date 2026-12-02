@@ -1,32 +1,32 @@
 package com.dashboard.kotlin.clashhelper
 
-
 import com.dashboard.kotlin.MApplication.Companion.KV
-import kotlinx.coroutines.DelicateCoroutinesApi
 
-enum class WebUI {
-    @DelicateCoroutinesApi
-    Local {
-        override var url = "${ClashConfig.baseURL}/ui/"
+enum class WebUI(
+    val downloadUrl: String? = null
+) {
+    Zashboard("https://github.com/Zephyruso/zashboard/releases/latest/download/dist.zip") {
+        override var url: String
+            get() = "${ClashConfig.baseURL}/ui/"
+            set(_) {}
     },
-    `Meta-Yacd` {
-        override var url = "https://yacd.metacubex.one"
+    `Meta-Yacd`("https://github.com/MetaCubeX/Yacd-meta/archive/refs/heads/gh-pages.zip") {
+        override var url: String
+            get() = "${ClashConfig.baseURL}/ui/"
+            set(_) {}
     },
-    `Meta-Razord` {
-        override var url = "https://clash.metacubex.one/"
+    MetaCubeXD("https://github.com/MetaCubeX/metacubexd/releases/latest/download/compressed-dist.tgz") {
+        override var url: String
+            get() = "${ClashConfig.baseURL}/ui/"
+            set(_) {}
     },
-    Yacd {
-        override var url = "https://yacd.haishan.me/"
-    },
-    Razord {
-        override var url = "https://clash.razord.top/"
-    },
-    Other {
-        override var url
-            get() = KV.getString("Web_UI_Other", "")!!
+    Other(null) {
+        override var url: String
+            get() = KV.getString("Web_UI_Other", "") ?: ""
             set(value) {
                 KV.putString("Web_UI_Other", value)
             }
     };
-   abstract var url: String
+
+    abstract var url: String
 }

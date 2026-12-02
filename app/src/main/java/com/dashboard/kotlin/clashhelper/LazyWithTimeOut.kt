@@ -10,6 +10,12 @@ class LazyWithTimeOut<T> (private val timeOut: Long, val initializer: () -> T) {
         get() = System.currentTimeMillis()
 
     @Synchronized
+    fun invalidate() {
+        value = UNINITIALIZED_VALUE
+        lastTime = 0L
+    }
+
+    @Synchronized
     private fun updateValue(): T {
         value = initializer()
         lastTime = time
