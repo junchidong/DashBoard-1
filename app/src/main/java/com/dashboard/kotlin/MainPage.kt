@@ -497,6 +497,7 @@ class MainPage : Fragment(), androidx.appcompat.widget.Toolbar.OnMenuItemClickLi
     var runningStatusScope: Job? = null
 
     override fun onPause() {
+        _pagerIdleFlow.value = true
         super.onPause()
         Log.d("onPause", "MainPagePause")
         stopStatusScope()
@@ -522,6 +523,7 @@ class MainPage : Fragment(), androidx.appcompat.widget.Toolbar.OnMenuItemClickLi
     }
 
     override fun onResume() {
+        _pagerIdleFlow.value = true
         super.onResume()
         Log.d("onResume", "MainPageResume")
 

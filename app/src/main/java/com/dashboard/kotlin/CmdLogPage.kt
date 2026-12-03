@@ -6,7 +6,10 @@ import android.text.SpannableStringBuilder
 import android.text.Spanned
 import android.text.style.ForegroundColorSpan
 import android.text.style.StyleSpan
+import android.os.Bundle
+import android.view.View
 import androidx.lifecycle.lifecycleScope
+import androidx.recyclerview.widget.RecyclerView
 import com.dashboard.kotlin.MApplication.Companion.KV
 import com.dashboard.kotlin.clashhelper.ClashConfig
 import com.dashboard.kotlin.clashhelper.ClashStatus
@@ -24,6 +27,32 @@ class CmdLogPage : BaseLogPage() {
     private var lastLogLines: List<String> = emptyList()
     private var lastRenderedLabelVer: Int = -1
     private val lineFormatCache = HashMap<String, CharSequence>(256)
+    @Volatile
+    private var autoStickBottom = true
+    private var userDragging = false
+
+    override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
+        super.onViewCreated(view, savedInstanceState)
+        binding.logRecycler.addOnScrollListener(object : RecyclerView.OnScrollListener() {
+            override fun onScrollStateChanged(recyclerView: RecyclerView, newState: Int) {
+                when (newState) {
+                    RecyclerView.SCROLL_STATE_DRAGGING -> userDragging = true
+                    RecyclerView.SCROLL_STATE_IDLE -> {
+                        if (!recyclerView.canScrollVertically(1)) {
+                            autoStickBottom = true
+                        }
+                        userDragging = false
+                    }
+                }
+            }
+
+            override fun onScrolled(recyclerView: RecyclerView, dx: Int, dy: Int) {
+                if (userDragging && dy != 0) {
+                    autoStickBottom = !recyclerView.canScrollVertically(1)
+                }
+            }
+        })
+    }
 
     override fun onResume() {
         super.onResume()
@@ -139,7 +168,7 @@ class CmdLogPage : BaseLogPage() {
     private suspend fun submitItemsOnMain(items: List<LogLineItem>, forceBottom: Boolean) {
         withContext(Dispatchers.Main) {
             if (!isAdded || view == null || bindingOrNull == null) return@withContext
-            val stickBottom = forceBottom || isRecyclerNearBottom()
+            val stickBottom = forceBottom || autoStickBottom
             logAdapter.submitList(items) {
                 val b = bindingOrNull ?: return@submitList
                 if (stickBottom && items.isNotEmpty() && isAdded) {
