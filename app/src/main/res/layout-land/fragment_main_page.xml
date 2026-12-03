@@ -68,6 +68,6 @@
     </androidx.appcompat.widget.LinearLayoutCompat>
 
 
-    <include android:id="@+id/layout_pages" layout="@layout/fragment_main_pages" android:layout_width="0dp" android:layout_weight="2" android:layout_height="match_parent" android:layout_marginStart="18dp" android:layout_marginEnd="18dp" android:layout_marginTop="10dp" android:layout_marginBottom="10dp"/>
+    <include android:id="@+id/layout_pages" layout="@layout/fragment_main_pages" android:layout_width="0dp" android:layout_weight="2" android:layout_height="match_parent" android:layout_marginTop="10dp" android:layout_marginBottom="10dp" />
 
 </LinearLayout>

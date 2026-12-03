@@ -3,23 +3,24 @@ package com.dashboard.kotlin
 import android.annotation.SuppressLint
 import android.content.Context
 import android.util.AttributeSet
+import android.view.Choreographer
 import android.view.MotionEvent
 import android.view.VelocityTracker
 import android.view.View
 import android.view.ViewConfiguration
 import android.view.ViewGroup
-import android.view.animation.Interpolator
-import android.widget.OverScroller
 import kotlin.math.abs
+import kotlin.math.exp
+import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlin.math.sign
 
 /**
- * 零 Fragment 开销、面向 Android 10-17（60-144Hz）的原生横向分页容器：
- * - ACTION_DOWN 即刻通知冻结后台 UI 刷新，彻底消除首帧触控延迟
- * - 极低横向起滑阈值（~0.42 * touchSlop）+ 无跳变锚点，贴手 1:1 跟滑
- * - 拖拽与惯性滑行期间启用硬件纹理层（LAYER_TYPE_HARDWARE），静止即释放
- * - 支持滑行中途接管、快甩切页与边缘轻阻尼回弹
+ * 系统级物理弹簧横向分页容器（适配 Android 10-17 / 60-144Hz）：
+ * - Choreographer 纳秒级 VSYNC 同步驱动临界阻尼弹簧，承接离手速度平滑减速，无突兀闪现
+ * - 零首帧跳变跟手拖滑 + 非线性边缘阻尼回弹
+ * - 依托 Android 10+ 原生 RenderNode 硬件缓存，不触发 FBO 纹理分配掉帧
+ * - 全屏宽滑动配合子页内边距，避免文字在屏幕内侧凌空截断
  */
 class SmoothLogPager @JvmOverloads constructor(
     context: Context,
@@ -32,31 +33,38 @@ class SmoothLogPager @JvmOverloads constructor(
         const val SCROLL_STATE_DRAGGING = 1
         const val SCROLL_STATE_SETTLING = 2
 
-        private val QUINTIC_OUT = Interpolator { t ->
-            val f = t - 1f
-            f * f * f * f * f + 1f
-        }
+        // 临界阻尼弹簧固有角频率（对应刚度 ~185，dampingRatio = 1.0，接近系统原生丝滑曲线）
+        private const val SPRING_OMEGA = 13.6f
+        private const val SETTLE_POS_EPSILON = 0.5f
+        private const val SETTLE_VEL_EPSILON = 12f
+        private const val MAX_SPRING_SEC = 1.15f
     }
 
     private val density = resources.displayMetrics.density
     private val baseTouchSlop = ViewConfiguration.get(context).scaledTouchSlop.toFloat()
-    private val horizontalSlop = (baseTouchSlop * 0.42f).coerceAtLeast(3.5f * density)
+    private val horizontalSlop = (baseTouchSlop * 0.45f).coerceAtLeast(4f * density)
     private val verticalSlop = (baseTouchSlop * 0.65f).coerceAtLeast(6f * density)
-    private val minFlingVelocity = 220f * density
+    private val minFlingVelocity = 240f * density
     private val maxFlingVelocity = ViewConfiguration.get(context).scaledMaximumFlingVelocity.toFloat()
     private val minFlingDistance = 12f * density
 
-    private val scroller = OverScroller(context, QUINTIC_OUT)
-    private var velocityTracker: VelocityTracker? = null
+    private val choreographer: Choreographer = Choreographer.getInstance()
+    private var springActive = false
+    private var springStartNanos = 0L
+    private var springTargetX = 0f
+    private var springX0 = 0f
+    private var springV0 = 0f
 
+    private var velocityTracker: VelocityTracker? = null
     private var activePointerId = MotionEvent.INVALID_POINTER_ID
     private var downX = 0f
     private var downY = 0f
     private var lastX = 0f
+    private var exactScrollX = 0f
+    private var dragStartPage = 0
     private var isDragging = false
     private var verticalLocked = false
     private var isTouching = false
-    private var hardwareLayerActive = false
 
     var currentItem: Int = 0
         private set
@@ -69,6 +77,30 @@ class SmoothLogPager @JvmOverloads constructor(
     var onPageChanged: ((Int) -> Unit)? = null
     var onIdleStateChanged: ((Boolean) -> Unit)? = null
 
+    private val frameCallback = object : Choreographer.FrameCallback {
+        override fun doFrame(frameTimeNanos: Long) {
+            if (!springActive) return
+            val elapsedSec = ((frameTimeNanos - springStartNanos) / 1_000_000_000.0)
+                .toFloat()
+                .coerceAtLeast(0f)
+
+            val b = springV0 + SPRING_OMEGA * springX0
+            val decay = exp(-SPRING_OMEGA * elapsedSec)
+            val x = (springX0 + b * elapsedSec) * decay
+            val v = (b - SPRING_OMEGA * (springX0 + b * elapsedSec)) * decay
+
+            if (elapsedSec >= MAX_SPRING_SEC || (abs(x) <= SETTLE_POS_EPSILON && abs(v) <= SETTLE_VEL_EPSILON)) {
+                springActive = false
+                applyScrollPosition(springTargetX)
+                setScrollState(SCROLL_STATE_IDLE)
+                return
+            }
+
+            applyScrollPosition(springTargetX + x)
+            choreographer.postFrameCallback(this)
+        }
+    }
+
     init {
         isFocusable = true
         descendantFocusability = FOCUS_AFTER_DESCENDANTS
@@ -76,21 +108,16 @@ class SmoothLogPager @JvmOverloads constructor(
     }
 
     fun setPages(vararg pages: View) {
-        scroller.abortAnimation()
+        stopSpring()
         isDragging = false
         verticalLocked = false
         isTouching = false
-        setHardwareLayers(false)
         removeAllViews()
         for (page in pages) {
             (page.parent as? ViewGroup)?.removeView(page)
             addView(page, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         }
-        if (childCount > 0) {
-            currentItem = currentItem.coerceIn(0, childCount - 1)
-        } else {
-            currentItem = 0
-        }
+        currentItem = if (childCount > 0) currentItem.coerceIn(0, childCount - 1) else 0
         requestLayout()
     }
 
@@ -106,17 +133,16 @@ class SmoothLogPager @JvmOverloads constructor(
             onPageChanged?.invoke(target)
         }
         val pageWidth = width
-        if (pageWidth <= 0) {
-            return
-        }
-        val targetX = target * pageWidth
-        if (!smoothScroll || scrollX == targetX) {
-            scroller.abortAnimation()
+        if (pageWidth <= 0) return
+
+        val targetX = (target * pageWidth).toFloat()
+        if (!smoothScroll || abs(exactScrollX - targetX) < 0.5f) {
+            stopSpring()
             isDragging = false
-            scrollTo(targetX, 0)
+            applyScrollPosition(targetX)
             setScrollState(SCROLL_STATE_IDLE)
         } else {
-            smoothScrollToPage(target, 0f)
+            startSpringTo(targetX, 0f)
         }
     }
 
@@ -125,16 +151,77 @@ class SmoothLogPager @JvmOverloads constructor(
         if (isDragging) {
             isDragging = false
             settleAfterDrag(0f, 0f)
-        } else if (scroller.isFinished) {
+        } else if (!springActive) {
             setScrollState(SCROLL_STATE_IDLE)
             dispatchIdleState()
+        }
+    }
+
+    private fun stopSpring() {
+        if (springActive) {
+            springActive = false
+            choreographer.removeFrameCallback(frameCallback)
+        }
+    }
+
+    private fun startSpringTo(targetX: Float, rawFingerVx: Float) {
+        val pageWidth = width.coerceAtLeast(1)
+        val x0 = exactScrollX - targetX
+        if (abs(x0) <= SETTLE_POS_EPSILON) {
+            stopSpring()
+            applyScrollPosition(targetX)
+            setScrollState(SCROLL_STATE_IDLE)
+            return
+        }
+
+        // 手指向左划（fingerVx < 0）对应 scrollX 增加（rawScrollV > 0）
+        val rawScrollV = -rawFingerVx
+        val clampedV0 = if (rawScrollV * x0 < 0f) {
+            // 朝向目标页运动：平滑限幅，既保留顺手惯性，又绝不突兀瞬移或过冲
+            val maxTowardTarget = min(0.62f * SPRING_OMEGA * abs(x0), 3.4f * pageWidth)
+            sign(rawScrollV) * min(abs(rawScrollV), maxTowardTarget)
+        } else {
+            // 远离目标页（如轻推后回弹）：轻度限幅后柔和折返
+            val maxAway = 1.6f * pageWidth
+            sign(rawScrollV) * min(abs(rawScrollV), maxAway)
+        }
+
+        stopSpring()
+        springTargetX = targetX
+        springX0 = x0
+        springV0 = clampedV0
+        springStartNanos = System.nanoTime()
+        springActive = true
+        setScrollState(SCROLL_STATE_SETTLING)
+        choreographer.postFrameCallback(frameCallback)
+    }
+
+    private fun applyScrollPosition(posX: Float) {
+        exactScrollX = posX
+        val targetInt = posX.roundToInt()
+        if (scrollX != targetInt) {
+            scrollTo(targetInt, 0)
+        }
+        updatePageVisuals(posX)
+    }
+
+    private fun updatePageVisuals(posX: Float) {
+        val pageWidth = width
+        if (pageWidth <= 0 || childCount == 0) return
+        val invWidth = 1f / pageWidth
+        for (i in 0 until childCount) {
+            val child = getChildAt(i)
+            val dist = abs(posX * invWidth - i).coerceIn(0f, 1f)
+            val targetAlpha = 1f - 0.30f * dist
+            if (abs(child.alpha - targetAlpha) > 0.004f) {
+                child.alpha = targetAlpha
+            }
         }
     }
 
     private fun setScrollState(newState: Int) {
         if (scrollState != newState) {
             scrollState = newState
-            setHardwareLayers(newState != SCROLL_STATE_IDLE)
         }
         dispatchIdleState()
     }
@@ -144,19 +231,6 @@ class SmoothLogPager @JvmOverloads constructor(
         if (nowIdle != lastReportedIdle) {
             lastReportedIdle = nowIdle
             onIdleStateChanged?.invoke(nowIdle)
-        }
-    }
-
-    private fun setHardwareLayers(enable: Boolean) {
-        if (hardwareLayerActive == enable) return
-        if (enable && !isHardwareAccelerated) return
-        hardwareLayerActive = enable
-        val targetLayer = if (enable) LAYER_TYPE_HARDWARE else LAYER_TYPE_NONE
-        for (i in 0 until childCount) {
-            val child = getChildAt(i)
-            if (child.layerType != targetLayer) {
-                child.setLayerType(targetLayer, null)
-            }
         }
     }
 
@@ -179,13 +253,10 @@ class SmoothLogPager @JvmOverloads constructor(
             val left = i * pageWidth
             getChildAt(i).layout(left, 0, left + pageWidth, pageHeight)
         }
-        if (pageWidth > 0 && !isDragging && scroller.isFinished) {
+        if (pageWidth > 0 && !isDragging && !springActive) {
             val clamped = if (childCount > 0) currentItem.coerceIn(0, childCount - 1) else 0
             currentItem = clamped
-            val expectedX = clamped * pageWidth
-            if (scrollX != expectedX) {
-                scrollTo(expectedX, 0)
-            }
+            applyScrollPosition((clamped * pageWidth).toFloat())
         }
     }
 
@@ -231,13 +302,15 @@ class SmoothLogPager @JvmOverloads constructor(
                 verticalLocked = false
                 initOrResetVelocityTracker(ev)
 
-                if (!scroller.isFinished) {
-                    scroller.abortAnimation()
+                if (springActive) {
+                    stopSpring()
+                    dragStartPage = (exactScrollX / width).roundToInt().coerceIn(0, childCount - 1)
                     isDragging = true
                     parent?.requestDisallowInterceptTouchEvent(true)
                     setScrollState(SCROLL_STATE_DRAGGING)
                     return true
                 }
+                dragStartPage = currentItem
                 isDragging = false
             }
 
@@ -255,13 +328,13 @@ class SmoothLogPager @JvmOverloads constructor(
                 val canChildScrollV = curChild != null && dy != 0f &&
                     curChild.canScrollVertically(if (dy > 0f) -1 else 1)
 
-                if (absDx > horizontalSlop && (absDx > absDy * 0.78f || !canChildScrollV)) {
+                if (absDx > horizontalSlop && (absDx > absDy * 0.85f || !canChildScrollV)) {
                     isDragging = true
-                    val anchorX = downX + sign(dx) * (horizontalSlop * 0.45f)
+                    dragStartPage = currentItem
+                    // 以当前点作为平滑起点，避免首帧突兀跳变
                     lastX = x
                     parent?.requestDisallowInterceptTouchEvent(true)
                     setScrollState(SCROLL_STATE_DRAGGING)
-                    performDrag(anchorX - x)
                     velocityTracker?.addMovement(ev)
                     return true
                 }
@@ -289,10 +362,13 @@ class SmoothLogPager @JvmOverloads constructor(
 
         when (ev.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
-                if (!scroller.isFinished) {
-                    scroller.abortAnimation()
+                if (springActive) {
+                    stopSpring()
+                    dragStartPage = (exactScrollX / width).roundToInt().coerceIn(0, childCount - 1)
                     isDragging = true
                     setScrollState(SCROLL_STATE_DRAGGING)
+                } else {
+                    dragStartPage = currentItem
                 }
                 activePointerId = ev.getPointerId(0)
                 downX = ev.x
@@ -306,16 +382,13 @@ class SmoothLogPager @JvmOverloads constructor(
                 if (pointerIndex < 0) return true
                 val x = ev.getX(pointerIndex)
                 if (!isDragging) {
-                    val dx = x - downX
-                    val absDx = abs(dx)
-                    val trigger = horizontalSlop * 0.75f
-                    if (absDx > trigger) {
+                    val absDx = abs(x - downX)
+                    if (absDx > horizontalSlop * 0.75f) {
                         isDragging = true
-                        val anchorX = downX + sign(dx) * (trigger * 0.4f)
+                        dragStartPage = currentItem
                         lastX = x
                         parent?.requestDisallowInterceptTouchEvent(true)
                         setScrollState(SCROLL_STATE_DRAGGING)
-                        performDrag(anchorX - x)
                     }
                     return true
                 }
@@ -355,7 +428,7 @@ class SmoothLogPager @JvmOverloads constructor(
                 if (isDragging) {
                     isDragging = false
                     settleAfterDrag(totalDrag, vx)
-                } else if (scroller.isFinished) {
+                } else if (!springActive) {
                     setScrollState(SCROLL_STATE_IDLE)
                 }
                 return true
@@ -365,20 +438,26 @@ class SmoothLogPager @JvmOverloads constructor(
     }
 
     private fun performDrag(deltaX: Float) {
-        val pageWidth = width
-        if (pageWidth <= 0 || childCount <= 1) return
+        val pageWidth = width.toFloat()
+        if (pageWidth <= 0f || childCount <= 1) return
         val maxScroll = (childCount - 1) * pageWidth
-        val maxOver = (pageWidth * 0.08f).roundToInt()
+        val maxOver = pageWidth * 0.14f
 
-        val cur = scrollX
+        val cur = exactScrollX
         val adjustedDelta = when {
-            cur < 0 && deltaX < 0f -> deltaX * 0.25f
-            cur > maxScroll && deltaX > 0f -> deltaX * 0.25f
+            cur < 0f && deltaX < 0f -> {
+                val overRatio = (-cur / maxOver).coerceIn(0f, 1f)
+                deltaX * (0.38f * (1f - overRatio * 0.75f))
+            }
+            cur > maxScroll && deltaX > 0f -> {
+                val overRatio = ((cur - maxScroll) / maxOver).coerceIn(0f, 1f)
+                deltaX * (0.38f * (1f - overRatio * 0.75f))
+            }
             else -> deltaX
         }
-        val next = (cur + adjustedDelta).roundToInt().coerceIn(-maxOver, maxScroll + maxOver)
+        val next = (cur + adjustedDelta).coerceIn(-maxOver, maxScroll + maxOver)
         if (next != cur) {
-            scrollTo(next, 0)
+            applyScrollPosition(next)
         }
     }
 
@@ -388,15 +467,15 @@ class SmoothLogPager @JvmOverloads constructor(
             setScrollState(SCROLL_STATE_IDLE)
             return
         }
-        val basePage = currentItem
+        val basePage = dragStartPage.coerceIn(0, childCount - 1)
         val targetPage = when {
             abs(vx) >= minFlingVelocity && abs(totalDrag) >= minFlingDistance -> {
                 if (vx < 0f) basePage + 1 else basePage - 1
             }
-            abs(totalDrag) >= pageWidth * 0.26f -> {
+            abs(totalDrag) >= pageWidth * 0.30f -> {
                 if (totalDrag < 0f) basePage + 1 else basePage - 1
             }
-            else -> (scrollX.toFloat() / pageWidth).roundToInt()
+            else -> (exactScrollX / pageWidth).roundToInt()
         }.coerceIn(0, childCount - 1)
 
         val changed = targetPage != currentItem
@@ -404,49 +483,7 @@ class SmoothLogPager @JvmOverloads constructor(
         if (changed) {
             onPageChanged?.invoke(targetPage)
         }
-        smoothScrollToPage(targetPage, vx)
-    }
-
-    private fun smoothScrollToPage(targetPage: Int, vx: Float) {
-        val pageWidth = width
-        if (pageWidth <= 0) {
-            setScrollState(SCROLL_STATE_IDLE)
-            return
-        }
-        val targetX = targetPage * pageWidth
-        val dx = targetX - scrollX
-        if (dx == 0) {
-            scroller.abortAnimation()
-            setScrollState(SCROLL_STATE_IDLE)
-            return
-        }
-        val absDx = abs(dx)
-        val ratio = (absDx.toFloat() / pageWidth).coerceIn(0f, 1f)
-        val duration = if (abs(vx) >= minFlingVelocity) {
-            (1000f * absDx / (abs(vx) * 0.65f)).roundToInt().coerceIn(140, 250)
-        } else {
-            (150f + 120f * ratio).roundToInt().coerceIn(150, 270)
-        }
-        scroller.abortAnimation()
-        scroller.startScroll(scrollX, 0, dx, 0, duration)
-        setScrollState(SCROLL_STATE_SETTLING)
-        postInvalidateOnAnimation()
-    }
-
-    override fun computeScroll() {
-        if (scroller.computeScrollOffset()) {
-            scrollTo(scroller.currX, scroller.currY)
-            postInvalidateOnAnimation()
-        } else if (scrollState == SCROLL_STATE_SETTLING) {
-            val pageWidth = width
-            if (pageWidth > 0 && childCount > 0) {
-                val expected = currentItem.coerceIn(0, childCount - 1) * pageWidth
-                if (scrollX != expected) {
-                    scrollTo(expected, 0)
-                }
-            }
-            setScrollState(SCROLL_STATE_IDLE)
-        }
+        startSpringTo((targetPage * pageWidth).toFloat(), vx)
     }
 
     override fun onWindowFocusChanged(hasWindowFocus: Boolean) {
@@ -457,12 +494,11 @@ class SmoothLogPager @JvmOverloads constructor(
     }
 
     override fun onDetachedFromWindow() {
-        scroller.abortAnimation()
+        stopSpring()
         recycleVelocityTracker()
         isTouching = false
         isDragging = false
         verticalLocked = false
-        setHardwareLayers(false)
         scrollState = SCROLL_STATE_IDLE
         dispatchIdleState()
         super.onDetachedFromWindow()

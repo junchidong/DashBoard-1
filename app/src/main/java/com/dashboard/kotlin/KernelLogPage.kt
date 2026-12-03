@@ -14,7 +14,6 @@ import com.dashboard.kotlin.clashhelper.ClashConfig
 import com.dashboard.kotlin.clashhelper.ClashStatus
 import com.dashboard.kotlin.clashhelper.WebUiUrlHelper
 import com.dashboard.kotlin.databinding.FragmentLogBinding
-import com.google.gson.Gson
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.DelicateCoroutinesApi
@@ -35,6 +34,7 @@ import okhttp3.Request
 import okhttp3.Response
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
+import org.json.JSONObject
 import java.util.concurrent.TimeUnit
 
 @OptIn(DelicateCoroutinesApi::class)
@@ -43,8 +43,6 @@ class KernelLogController(
     private val scope: CoroutineScope,
     private val pagerIdleFlow: StateFlow<Boolean>
 ) {
-    data class WSLog(val type: String?, val payload: String?)
-
     private val binding = FragmentLogBinding.inflate(LayoutInflater.from(parent.context), parent, false)
     val rootView: View get() = binding.root
 
@@ -54,7 +52,6 @@ class KernelLogController(
         initialPrefetchItemCount = 8
     }
 
-    private val gson = Gson()
     private val client = OkHttpClient.Builder()
         .pingInterval(15, TimeUnit.SECONDS)
         .retryOnConnectionFailure(true)
@@ -145,7 +142,6 @@ class KernelLogController(
         )
         activeChannel = channel
 
-        // 1. 前台常驻 WebSocket 采集与自动重连
         streamJob = scope.launch(Dispatchers.Default) {
             val consumerJob = launch {
                 consumeLogs(channel)
@@ -207,7 +203,6 @@ class KernelLogController(
             }
         }
 
-        // 2. 独立增量渲染协程：零 AsyncListDiffer 延迟竞态，仅在完全静止时 O(1) 头插
         renderJob = scope.launch(Dispatchers.Default) {
             while (isActive && !destroyed) {
                 if (pendingCount() == 0) {
@@ -295,10 +290,17 @@ class KernelLogController(
         list
     }
 
+    /**
+     * 使用 org.json.JSONObject 零反射解析，彻底免疫 Release R8 混淆并自动解码 \u003e -> '>'
+     */
     private fun parseLogItem(rawLog: String): LogLineItem {
-        val parsed = runCatching { gson.fromJson(rawLog, WSLog::class.java) }.getOrNull()
-        val type = parsed?.type?.takeIf { it.isNotBlank() } ?: "error"
-        val payload = parsed?.payload ?: rawLog
+        val obj = runCatching { JSONObject(rawLog) }.getOrNull()
+        val type = obj?.optString("type")?.takeIf { it.isNotBlank() } ?: "error"
+        val payload = if (obj != null && obj.has("payload") && !obj.isNull("payload")) {
+            obj.optString("payload")
+        } else {
+            rawLog
+        }
         val color = levelToColor[type] ?: COLOR_INFO
 
         val sb = SpannableStringBuilder()
