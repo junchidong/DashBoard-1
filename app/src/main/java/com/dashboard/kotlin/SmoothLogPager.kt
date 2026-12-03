@@ -17,10 +17,10 @@ import kotlin.math.sign
 
 /**
  * 系统级物理弹簧横向分页容器（适配 Android 10-17 / 60-144Hz）：
- * - Choreographer 纳秒级 VSYNC 同步驱动临界阻尼弹簧，承接离手速度平滑减速，无突兀闪现
- * - 零首帧跳变跟手拖滑 + 非线性边缘阻尼回弹
- * - 依托 Android 10+ 原生 RenderNode 硬件缓存，不触发 FBO 纹理分配掉帧
- * - 全屏宽滑动配合子页内边距，避免文字在屏幕内侧凌空截断
+ * - Choreographer 纳秒级 VSYNC 同步驱动临界阻尼弹簧，承接离手速度平滑减速
+ * - 起步磁吸停顿区 + 明确的横滑/快甩确认门槛，避免误滑到相邻页
+ * - 单次拖拽柔顺限位在相邻页（1 页），形成自然的一页一停顿节奏
+ * - 依托 Android 10+ 原生 RenderNode 硬件渲染，无纹理分配掉帧
  */
 class SmoothLogPager @JvmOverloads constructor(
     context: Context,
@@ -33,20 +33,26 @@ class SmoothLogPager @JvmOverloads constructor(
         const val SCROLL_STATE_DRAGGING = 1
         const val SCROLL_STATE_SETTLING = 2
 
-        // 临界阻尼弹簧固有角频率（对应刚度 ~185，dampingRatio = 1.0，接近系统原生丝滑曲线）
+        // 临界阻尼弹簧固有角频率（dampingRatio = 1.0，保持系统级丝滑减速）
         private const val SPRING_OMEGA = 13.6f
         private const val SETTLE_POS_EPSILON = 0.5f
         private const val SETTLE_VEL_EPSILON = 12f
         private const val MAX_SPRING_SEC = 1.15f
+
+        // 慢拖切页比例门槛（需划过 42% 屏宽才翻页，否则柔和回弹）
+        private const val COMMIT_DRAG_FRACTION = 0.42f
     }
 
     private val density = resources.displayMetrics.density
     private val baseTouchSlop = ViewConfiguration.get(context).scaledTouchSlop.toFloat()
-    private val horizontalSlop = (baseTouchSlop * 0.45f).coerceAtLeast(4f * density)
-    private val verticalSlop = (baseTouchSlop * 0.65f).coerceAtLeast(6f * density)
-    private val minFlingVelocity = 240f * density
+
+    // 起滑与切页停顿参数
+    private val horizontalSlop = (baseTouchSlop * 0.85f).coerceAtLeast(8f * density)
+    private val verticalSlop = (baseTouchSlop * 0.70f).coerceAtLeast(6.5f * density)
+    private val detentZonePx = 24f * density
+    private val minFlingVelocity = 450f * density
     private val maxFlingVelocity = ViewConfiguration.get(context).scaledMaximumFlingVelocity.toFloat()
-    private val minFlingDistance = 12f * density
+    private val minFlingDistance = 32f * density
 
     private val choreographer: Choreographer = Choreographer.getInstance()
     private var springActive = false
@@ -150,7 +156,7 @@ class SmoothLogPager @JvmOverloads constructor(
         isTouching = false
         if (isDragging) {
             isDragging = false
-            settleAfterDrag(0f, 0f)
+            settleAfterDrag(0f)
         } else if (!springActive) {
             setScrollState(SCROLL_STATE_IDLE)
             dispatchIdleState()
@@ -174,14 +180,11 @@ class SmoothLogPager @JvmOverloads constructor(
             return
         }
 
-        // 手指向左划（fingerVx < 0）对应 scrollX 增加（rawScrollV > 0）
         val rawScrollV = -rawFingerVx
         val clampedV0 = if (rawScrollV * x0 < 0f) {
-            // 朝向目标页运动：平滑限幅，既保留顺手惯性，又绝不突兀瞬移或过冲
             val maxTowardTarget = min(0.62f * SPRING_OMEGA * abs(x0), 3.4f * pageWidth)
             sign(rawScrollV) * min(abs(rawScrollV), maxTowardTarget)
         } else {
-            // 远离目标页（如轻推后回弹）：轻度限幅后柔和折返
             val maxAway = 1.6f * pageWidth
             sign(rawScrollV) * min(abs(rawScrollV), maxAway)
         }
@@ -328,10 +331,10 @@ class SmoothLogPager @JvmOverloads constructor(
                 val canChildScrollV = curChild != null && dy != 0f &&
                     curChild.canScrollVertically(if (dy > 0f) -1 else 1)
 
-                if (absDx > horizontalSlop && (absDx > absDy * 0.85f || !canChildScrollV)) {
+                val angleFactor = if (canChildScrollV) 1.25f else 1.0f
+                if (absDx > horizontalSlop && absDx > absDy * angleFactor) {
                     isDragging = true
                     dragStartPage = currentItem
-                    // 以当前点作为平滑起点，避免首帧突兀跳变
                     lastX = x
                     parent?.requestDisallowInterceptTouchEvent(true)
                     setScrollState(SCROLL_STATE_DRAGGING)
@@ -339,7 +342,7 @@ class SmoothLogPager @JvmOverloads constructor(
                     return true
                 }
 
-                if (canChildScrollV && absDy > verticalSlop && absDy > absDx * 1.15f) {
+                if (absDy > verticalSlop && absDy > absDx * 1.15f) {
                     verticalLocked = true
                     return false
                 }
@@ -374,16 +377,24 @@ class SmoothLogPager @JvmOverloads constructor(
                 downX = ev.x
                 downY = ev.y
                 lastX = ev.x
+                verticalLocked = false
                 return true
             }
 
             MotionEvent.ACTION_MOVE -> {
+                if (verticalLocked) return true
                 val pointerIndex = ev.findPointerIndex(activePointerId)
                 if (pointerIndex < 0) return true
                 val x = ev.getX(pointerIndex)
+                val y = ev.getY(pointerIndex)
                 if (!isDragging) {
                     val absDx = abs(x - downX)
-                    if (absDx > horizontalSlop * 0.75f) {
+                    val absDy = abs(y - downY)
+                    if (absDy > verticalSlop && absDy > absDx * 1.15f) {
+                        verticalLocked = true
+                        return true
+                    }
+                    if (absDx > horizontalSlop && absDx > absDy * 1.0f) {
                         isDragging = true
                         dragStartPage = currentItem
                         lastX = x
@@ -411,9 +422,6 @@ class SmoothLogPager @JvmOverloads constructor(
             }
 
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                val pointerIndex = ev.findPointerIndex(activePointerId)
-                val upX = if (pointerIndex >= 0) ev.getX(pointerIndex) else lastX
-                val totalDrag = upX - downX
                 var vx = 0f
                 if (ev.actionMasked == MotionEvent.ACTION_UP) {
                     velocityTracker?.computeCurrentVelocity(1000, maxFlingVelocity)
@@ -427,7 +435,7 @@ class SmoothLogPager @JvmOverloads constructor(
 
                 if (isDragging) {
                     isDragging = false
-                    settleAfterDrag(totalDrag, vx)
+                    settleAfterDrag(vx)
                 } else if (!springActive) {
                     setScrollState(SCROLL_STATE_IDLE)
                 }
@@ -440,42 +448,58 @@ class SmoothLogPager @JvmOverloads constructor(
     private fun performDrag(deltaX: Float) {
         val pageWidth = width.toFloat()
         if (pageWidth <= 0f || childCount <= 1) return
-        val maxScroll = (childCount - 1) * pageWidth
+
+        // 单次手势柔顺限位在相邻页（1 页），防止滑过头直接跨两页
+        val minBound = (dragStartPage - 1).coerceAtLeast(0) * pageWidth
+        val maxBound = (dragStartPage + 1).coerceAtMost(childCount - 1) * pageWidth
         val maxOver = pageWidth * 0.14f
 
+        val anchorX = dragStartPage * pageWidth
         val cur = exactScrollX
+        val distFromAnchor = cur - anchorX
+        val movingAwayFromAnchor = (distFromAnchor == 0f) || (distFromAnchor * deltaX > 0f)
+
         val adjustedDelta = when {
-            cur < 0f && deltaX < 0f -> {
-                val overRatio = (-cur / maxOver).coerceIn(0f, 1f)
-                deltaX * (0.38f * (1f - overRatio * 0.75f))
+            cur < minBound && deltaX < 0f -> {
+                val overRatio = ((minBound - cur) / maxOver).coerceIn(0f, 1f)
+                deltaX * (0.35f * (1f - overRatio * 0.78f))
             }
-            cur > maxScroll && deltaX > 0f -> {
-                val overRatio = ((cur - maxScroll) / maxOver).coerceIn(0f, 1f)
-                deltaX * (0.38f * (1f - overRatio * 0.75f))
+            cur > maxBound && deltaX > 0f -> {
+                val overRatio = ((cur - maxBound) / maxOver).coerceIn(0f, 1f)
+                deltaX * (0.35f * (1f - overRatio * 0.78f))
+            }
+            // 起步磁吸停顿区：刚离开静止页时带轻微阻尼，拉出 24dp 后 1:1 丝滑跟手
+            movingAwayFromAnchor && abs(distFromAnchor) < detentZonePx -> {
+                val ratio = (abs(distFromAnchor) / detentZonePx).coerceIn(0f, 1f)
+                deltaX * (0.58f + 0.42f * ratio)
             }
             else -> deltaX
         }
-        val next = (cur + adjustedDelta).coerceIn(-maxOver, maxScroll + maxOver)
+
+        val next = (cur + adjustedDelta).coerceIn(minBound - maxOver, maxBound + maxOver)
         if (next != cur) {
             applyScrollPosition(next)
         }
     }
 
-    private fun settleAfterDrag(totalDrag: Float, vx: Float) {
+    private fun settleAfterDrag(vx: Float) {
         val pageWidth = width
         if (pageWidth <= 0 || childCount == 0) {
             setScrollState(SCROLL_STATE_IDLE)
             return
         }
         val basePage = dragStartPage.coerceIn(0, childCount - 1)
+        val pageOffset = exactScrollX - basePage * pageWidth
+
         val targetPage = when {
-            abs(vx) >= minFlingVelocity && abs(totalDrag) >= minFlingDistance -> {
-                if (vx < 0f) basePage + 1 else basePage - 1
+            // 快甩切页：速度与位移达标，且甩动方向与实际拖动方向一致
+            vx <= -minFlingVelocity && pageOffset >= minFlingDistance -> basePage + 1
+            vx >= minFlingVelocity && pageOffset <= -minFlingDistance -> basePage - 1
+            // 慢拖切页：位移超过 42% 屏宽才确认翻页，否则柔和回弹回当前页
+            abs(pageOffset) >= pageWidth * COMMIT_DRAG_FRACTION -> {
+                if (pageOffset > 0f) basePage + 1 else basePage - 1
             }
-            abs(totalDrag) >= pageWidth * 0.30f -> {
-                if (totalDrag < 0f) basePage + 1 else basePage - 1
-            }
-            else -> (exactScrollX / pageWidth).roundToInt()
+            else -> basePage
         }.coerceIn(0, childCount - 1)
 
         val changed = targetPage != currentItem
