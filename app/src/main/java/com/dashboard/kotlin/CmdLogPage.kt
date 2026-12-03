@@ -6,80 +6,128 @@ import android.text.SpannableStringBuilder
 import android.text.Spanned
 import android.text.style.ForegroundColorSpan
 import android.text.style.StyleSpan
-import android.os.Bundle
+import android.view.LayoutInflater
 import android.view.View
-import androidx.lifecycle.lifecycleScope
+import android.view.ViewGroup
+import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.dashboard.kotlin.MApplication.Companion.KV
 import com.dashboard.kotlin.clashhelper.ClashConfig
 import com.dashboard.kotlin.clashhelper.ClashStatus
+import com.dashboard.kotlin.databinding.FragmentLogBinding
 import com.topjohnwu.superuser.Shell
-import kotlinx.coroutines.*
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.DelicateCoroutinesApi
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.GlobalScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 
 @DelicateCoroutinesApi
-class CmdLogPage : BaseLogPage() {
+class CmdLogController(
+    parent: ViewGroup,
+    private val scope: CoroutineScope,
+    private val pagerIdleFlow: StateFlow<Boolean>
+) {
+    private val binding = FragmentLogBinding.inflate(LayoutInflater.from(parent.context), parent, false)
+    val rootView: View get() = binding.root
+
+    private val appCtx: Context = parent.context.applicationContext
+    private val logAdapter = DirectLogAdapter()
+    private val logLayoutManager = LinearLayoutManager(parent.context).apply {
+        isItemPrefetchEnabled = true
+        initialPrefetchItemCount = 8
+    }
+
+    private val isPageActiveFlow = MutableStateFlow(false)
     private var readLogJob: Job? = null
     private var lastClashV: String = ""
     private var lastLogLines: List<String> = emptyList()
     private var lastRenderedLabelVer: Int = -1
     private val lineFormatCache = HashMap<String, CharSequence>(256)
+
     @Volatile
     private var autoStickBottom = true
     private var userDragging = false
+    @Volatile
+    private var destroyed = false
 
-    override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
-        super.onViewCreated(view, savedInstanceState)
-        binding.logRecycler.addOnScrollListener(object : RecyclerView.OnScrollListener() {
-            override fun onScrollStateChanged(recyclerView: RecyclerView, newState: Int) {
-                when (newState) {
-                    RecyclerView.SCROLL_STATE_DRAGGING -> userDragging = true
-                    RecyclerView.SCROLL_STATE_IDLE -> {
-                        if (!recyclerView.canScrollVertically(1)) {
-                            autoStickBottom = true
+    init {
+        binding.logRecycler.apply {
+            layoutManager = logLayoutManager
+            adapter = logAdapter
+            itemAnimator = null
+            setHasFixedSize(true)
+            setItemViewCacheSize(24)
+            addOnScrollListener(object : RecyclerView.OnScrollListener() {
+                override fun onScrollStateChanged(recyclerView: RecyclerView, newState: Int) {
+                    when (newState) {
+                        RecyclerView.SCROLL_STATE_DRAGGING -> userDragging = true
+                        RecyclerView.SCROLL_STATE_IDLE -> {
+                            if (!recyclerView.canScrollVertically(1)) {
+                                autoStickBottom = true
+                            }
+                            userDragging = false
                         }
-                        userDragging = false
                     }
                 }
-            }
 
-            override fun onScrolled(recyclerView: RecyclerView, dx: Int, dy: Int) {
-                if (userDragging && dy != 0) {
-                    autoStickBottom = !recyclerView.canScrollVertically(1)
+                override fun onScrolled(recyclerView: RecyclerView, dx: Int, dy: Int) {
+                    if (userDragging && dy != 0) {
+                        autoStickBottom = !recyclerView.canScrollVertically(1)
+                    }
                 }
-            }
-        })
+            })
+        }
     }
 
-    override fun onResume() {
-        super.onResume()
+    fun setPageActive(active: Boolean) {
+        isPageActiveFlow.value = active
+    }
+
+    fun onHostStart() {
+        if (destroyed || readLogJob?.isActive == true) return
+        startPolling()
+    }
+
+    fun onHostStop() {
         readLogJob?.cancel()
         readLogJob = null
-        start()
     }
 
-    override fun onPause() {
-        super.onPause()
-        readLogJob?.cancel()
-        readLogJob = null
-    }
-
-    override fun onDestroyView() {
+    fun onHostDestroy() {
+        destroyed = true
         readLogJob?.cancel()
         readLogJob = null
         lineFormatCache.clear()
-        super.onDestroyView()
+        binding.logRecycler.adapter = null
     }
 
-    fun start() {
-        val appCtx = context?.applicationContext
-        // 严格绑定 viewLifecycleOwner，并在滑动态静止后再执行 IO 与列表提交，彻底避免掉帧
-        readLogJob = viewLifecycleOwner.lifecycleScope.launch(Dispatchers.IO) {
+    private suspend fun awaitPagerIdle() {
+        if (!pagerIdleFlow.value) {
+            pagerIdleFlow.first { it }
+        }
+    }
+
+    private fun startPolling() {
+        readLogJob = scope.launch(Dispatchers.IO) {
+            // 非当前页稍微错峰预加载，确保首次滑入第 2 页零白屏且不抢首帧
+            if (!isPageActiveFlow.value) {
+                delay(180L)
+            }
             awaitPagerIdle()
-            if (!isActive) return@launch
+            if (!isActive || destroyed) return@launch
 
             ensureCachedLabelsLoaded()
             syncInstalledAppLabelsAsync(appCtx)
@@ -87,93 +135,106 @@ class CmdLogPage : BaseLogPage() {
             val corePath = ClashConfig.corePath
             val logPath = ClashConfig.logPath
 
-            val needFetchVersion = lastClashV.isEmpty()
-            val (fetchedV, fetchedLines) = if (needFetchVersion) {
-                val initOut = Shell.cmd(
-                    "\"$corePath\" -v 2>/dev/null; echo \"$LOG_SPLIT_MARKER\"; tail -n 200 \"$logPath\" 2>/dev/null || cat \"$logPath\" 2>/dev/null"
-                ).exec().out
-                val splitIndex = initOut.indexOf(LOG_SPLIT_MARKER)
-                val v = if (splitIndex >= 0) {
-                    initOut.subList(0, splitIndex)
-                        .map { it.trimEnd('\r') }
-                        .filter { it.isNotBlank() }
-                        .joinToString("\n")
-                } else {
-                    ""
-                }
-                val lines = if (splitIndex >= 0 && splitIndex + 1 < initOut.size) {
-                    initOut.subList(splitIndex + 1, initOut.size)
-                } else {
-                    emptyList()
-                }
-                v to lines
-            } else {
-                val lines = Shell.cmd(
-                    "tail -n 200 \"$logPath\" 2>/dev/null || cat \"$logPath\" 2>/dev/null"
-                ).exec().out
-                lastClashV to lines
-            }
+            fetchAndRenderOnce(corePath, logPath, forceInitial = true)
 
-            if (!isActive) return@launch
-
-            val curLabelVer = labelCacheVersion.get()
-            val firstRender = logAdapter.itemCount == 0
-            if (firstRender || fetchedV != lastClashV || fetchedLines != lastLogLines || curLabelVer != lastRenderedLabelVer) {
-                lastClashV = fetchedV
-                lastLogLines = fetchedLines
-                val items = withContext(Dispatchers.Default) {
-                    buildLogItems(lastClashV, lastLogLines, curLabelVer)
+            while (isActive && !destroyed) {
+                // 不在当前页且无命令执行时休眠，不占用 Root 管道与 CPU
+                if (!isPageActiveFlow.value && !ClashStatus.isCmdRunning) {
+                    isPageActiveFlow.first { it }
+                    if (!isActive || destroyed) break
+                    awaitPagerIdle()
+                    fetchAndRenderOnce(corePath, logPath, forceInitial = false)
+                    continue
                 }
-                lastRenderedLabelVer = curLabelVer
-                awaitPagerIdle()
-                if (!isActive) return@launch
-                submitItemsOnMain(items, forceBottom = firstRender)
-            }
 
-            while (isActive) {
                 val pollDelayMs = if (ClashStatus.isCmdRunning) 500L else 1200L
-                delay(pollDelayMs)
-                awaitPagerIdle()
-                if (!isActive) break
-
-                val newLines = Shell.cmd(
-                    "tail -n 200 \"$logPath\" 2>/dev/null || cat \"$logPath\" 2>/dev/null"
-                ).exec().out
-
-                if (!isActive) break
-                val latestLabelVer = labelCacheVersion.get()
-                if (newLines == lastLogLines && latestLabelVer == lastRenderedLabelVer) continue
-
-                if (newLines.size < lastLogLines.size || lastClashV.isEmpty()) {
-                    lastClashV = Shell.cmd("\"$corePath\" -v 2>/dev/null")
-                        .exec()
-                        .out
-                        .map { it.trimEnd('\r') }
-                        .filter { it.isNotBlank() }
-                        .joinToString("\n")
+                val seenEpoch = ClashStatus.statusEpoch
+                withTimeoutOrNull(pollDelayMs) {
+                    ClashStatus.statusSignal.first { it != seenEpoch }
                 }
-
-                lastLogLines = newLines
-                val items = withContext(Dispatchers.Default) {
-                    buildLogItems(lastClashV, lastLogLines, latestLabelVer)
-                }
-                lastRenderedLabelVer = latestLabelVer
+                if (!isActive || destroyed) break
                 awaitPagerIdle()
-                if (!isActive) break
-                submitItemsOnMain(items, forceBottom = false)
+                if (!isActive || destroyed) break
+                fetchAndRenderOnce(corePath, logPath, forceInitial = false)
             }
         }
     }
 
-    private suspend fun submitItemsOnMain(items: List<LogLineItem>, forceBottom: Boolean) {
-        withContext(Dispatchers.Main) {
-            if (!isAdded || view == null || bindingOrNull == null) return@withContext
-            val stickBottom = forceBottom || autoStickBottom
-            logAdapter.submitList(items) {
-                val b = bindingOrNull ?: return@submitList
-                if (stickBottom && items.isNotEmpty() && isAdded) {
-                    b.logRecycler.scrollToPosition(items.lastIndex)
+    private suspend fun fetchAndRenderOnce(
+        corePath: String,
+        logPath: String,
+        forceInitial: Boolean
+    ) {
+        val needFetchVersion = lastClashV.isEmpty()
+        val (fetchedV, fetchedLines) = if (needFetchVersion) {
+            val initOut = Shell.cmd(
+                "\"$corePath\" -v 2>/dev/null; echo \"$LOG_SPLIT_MARKER\"; tail -n 200 \"$logPath\" 2>/dev/null || cat \"$logPath\" 2>/dev/null"
+            ).exec().out
+            val splitIndex = initOut.indexOf(LOG_SPLIT_MARKER)
+            val v = if (splitIndex >= 0) {
+                initOut.subList(0, splitIndex)
+                    .map { it.trimEnd('\r') }
+                    .filter { it.isNotBlank() }
+                    .joinToString("\n")
+            } else {
+                ""
+            }
+            val lines = if (splitIndex >= 0 && splitIndex + 1 < initOut.size) {
+                initOut.subList(splitIndex + 1, initOut.size)
+            } else {
+                emptyList()
+            }
+            v to lines
+        } else {
+            val lines = Shell.cmd(
+                "tail -n 200 \"$logPath\" 2>/dev/null || cat \"$logPath\" 2>/dev/null"
+            ).exec().out
+            val v = if (lines.size < lastLogLines.size) {
+                Shell.cmd("\"$corePath\" -v 2>/dev/null")
+                    .exec()
+                    .out
+                    .map { it.trimEnd('\r') }
+                    .filter { it.isNotBlank() }
+                    .joinToString("\n")
+            } else {
+                lastClashV
+            }
+            v to lines
+        }
+
+        val curLabelVer = labelCacheVersion.get()
+        if (!forceInitial &&
+            logAdapter.itemCount > 0 &&
+            fetchedV == lastClashV &&
+            fetchedLines == lastLogLines &&
+            curLabelVer == lastRenderedLabelVer
+        ) {
+            return
+        }
+
+        val items = withContext(Dispatchers.Default) {
+            buildLogItems(fetchedV, fetchedLines, curLabelVer)
+        }
+
+        // 若切回主线程瞬间用户正好按下屏幕，则等待滑动静止后再写入
+        while (!destroyed) {
+            awaitPagerIdle()
+            val committed = withContext(Dispatchers.Main) {
+                if (destroyed) return@withContext true
+                if (!pagerIdleFlow.value) return@withContext false
+                val firstRender = logAdapter.itemCount == 0
+                val stickBottom = firstRender || autoStickBottom
+                logAdapter.applyTailOrReplace(items)
+                if (stickBottom && items.isNotEmpty()) {
+                    logLayoutManager.scrollToPositionWithOffset(items.lastIndex, 0)
                 }
+                true
+            }
+            if (committed) {
+                lastClashV = fetchedV
+                lastLogLines = fetchedLines
+                lastRenderedLabelVer = curLabelVer
+                break
             }
         }
     }
@@ -267,8 +328,8 @@ class CmdLogPage : BaseLogPage() {
             }
         }
 
-        private fun syncInstalledAppLabelsAsync(appCtx: Context?) {
-            if (appCtx == null || !pmSyncStarted.compareAndSet(false, true)) return
+        private fun syncInstalledAppLabelsAsync(appCtx: Context) {
+            if (!pmSyncStarted.compareAndSet(false, true)) return
             GlobalScope.launch(Dispatchers.IO) {
                 runCatching {
                     val pm = appCtx.packageManager

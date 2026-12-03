@@ -1,10 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
-<androidx.viewpager2.widget.ViewPager2
+<com.dashboard.kotlin.SmoothLogPager
     xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools"
-    style="@style/Default"
     android:id="@+id/viewPager"
-    android:scrollbars="none"
+    android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:layout_marginHorizontal="18dp"
-    tools:context=".MainPage"/>
+    android:scrollbars="none"
+    tools:context=".MainPage" />

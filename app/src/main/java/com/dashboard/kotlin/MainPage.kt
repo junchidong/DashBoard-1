@@ -22,9 +22,6 @@ import androidx.core.widget.addTextChangedListener
 import androidx.fragment.app.Fragment
 import androidx.lifecycle.lifecycleScope
 import androidx.navigation.findNavController
-import androidx.recyclerview.widget.RecyclerView
-import androidx.viewpager2.adapter.FragmentStateAdapter
-import androidx.viewpager2.widget.ViewPager2
 import com.dashboard.kotlin.MApplication.Companion.KV
 import com.dashboard.kotlin.clashhelper.ClashConfig
 import com.dashboard.kotlin.clashhelper.ClashStatus
@@ -69,7 +66,9 @@ class MainPage : Fragment(), androidx.appcompat.widget.Toolbar.OnMenuItemClickLi
     val pagerIdleFlow: StateFlow<Boolean> = _pagerIdleFlow.asStateFlow()
     private var pendingResourceText: String? = null
     private var lastSavedPageIndex: Int = -1
-    private var pageChangeCallback: ViewPager2.OnPageChangeCallback? = null
+
+    private var cmdLogController: CmdLogController? = null
+    private var kernelLogController: KernelLogController? = null
 
     override fun onCreateView(
         inflater: LayoutInflater, container: ViewGroup?,
@@ -79,11 +78,27 @@ class MainPage : Fragment(), androidx.appcompat.widget.Toolbar.OnMenuItemClickLi
         return binding.root
     }
 
+    override fun onStart() {
+        super.onStart()
+        cmdLogController?.onHostStart()
+        kernelLogController?.onHostStart()
+    }
+
+    override fun onStop() {
+        cmdLogController?.onHostStop()
+        kernelLogController?.onHostStop()
+        super.onStop()
+    }
+
     override fun onDestroyView() {
-        pageChangeCallback?.let { cb ->
-            _binding?.layoutPages?.viewPager?.unregisterOnPageChangeCallback(cb)
+        cmdLogController?.onHostDestroy()
+        cmdLogController = null
+        kernelLogController?.onHostDestroy()
+        kernelLogController = null
+        _binding?.layoutPages?.viewPager?.apply {
+            onPageChanged = null
+            onIdleStateChanged = null
         }
-        pageChangeCallback = null
         pendingResourceText = null
         _pagerIdleFlow.value = true
         super.onDestroyView()
@@ -283,64 +298,56 @@ class MainPage : Fragment(), androidx.appcompat.widget.Toolbar.OnMenuItemClickLi
             }
         }
 
-        binding.layoutPages.viewPager.run {
-            adapter = object : FragmentStateAdapter(this@MainPage) {
-                override fun getItemCount() = 3
+        val pager = binding.layoutPages.viewPager
+        val emptyPage = View(requireContext())
+        val cmdCtrl = CmdLogController(pager, viewLifecycleOwner.lifecycleScope, pagerIdleFlow)
+        val kernelCtrl = KernelLogController(pager, viewLifecycleOwner.lifecycleScope, pagerIdleFlow)
+        cmdLogController = cmdCtrl
+        kernelLogController = kernelCtrl
 
-                override fun createFragment(position: Int): Fragment = when (position) {
-                    0 -> Fragment()
-                    1 -> CmdLogPage()
-                    else -> KernelLogPage()
+        val savedIdx = KV.getInt("ViewPagerIndex", 0).coerceIn(0, 2)
+        lastSavedPageIndex = savedIdx
+        _pagerIdleFlow.value = true
+
+        pager.setPages(emptyPage, cmdCtrl.rootView, kernelCtrl.rootView)
+        pager.setCurrentItem(savedIdx, false)
+        cmdCtrl.setPageActive(savedIdx == 1)
+        kernelCtrl.setPageActive(savedIdx == 2)
+
+        pager.onPageChanged = { pos ->
+            cmdCtrl.setPageActive(pos == 1)
+            kernelCtrl.setPageActive(pos == 2)
+        }
+        pager.onIdleStateChanged = { isIdle ->
+            _pagerIdleFlow.value = isIdle
+            if (isIdle) {
+                val cur = pager.currentItem
+                if (cur != lastSavedPageIndex) {
+                    lastSavedPageIndex = cur
+                    KV.putInt("ViewPagerIndex", cur)
                 }
-            }
-            // 常驻全部 3 页（空白页 / 命令日志 / 内核日志），彻底消除滑动中途创建 Fragment 的掉帧
-            offscreenPageLimit = 2
-            (getChildAt(0) as? RecyclerView)?.apply {
-                overScrollMode = View.OVER_SCROLL_NEVER
-                itemAnimator = null
-                setHasFixedSize(true)
-            }
-
-            val savedIdx = KV.getInt("ViewPagerIndex", 0).coerceIn(0, 2)
-            lastSavedPageIndex = savedIdx
-            _pagerIdleFlow.value = true
-            setCurrentItem(savedIdx, false)
-
-            val cb = object : ViewPager2.OnPageChangeCallback() {
-                override fun onPageScrollStateChanged(state: Int) {
-                    val isIdle = (state == ViewPager2.SCROLL_STATE_IDLE)
-                    _pagerIdleFlow.value = isIdle
-                    if (isIdle) {
-                        val cur = currentItem
-                        if (cur != lastSavedPageIndex) {
-                            lastSavedPageIndex = cur
-                            KV.putInt("ViewPagerIndex", cur)
-                        }
-                        val pending = pendingResourceText
-                        if (pending != null) {
-                            pendingResourceText = null
-                            _binding?.layoutButtons?.resourcesStatusText?.let { tv ->
-                                if (tv.text?.toString() != pending) {
-                                    tv.text = pending
-                                }
-                            }
+                val pending = pendingResourceText
+                if (pending != null) {
+                    pendingResourceText = null
+                    _binding?.layoutButtons?.resourcesStatusText?.let { tv ->
+                        if (tv.text?.toString() != pending) {
+                            tv.text = pending
                         }
                     }
                 }
             }
-            pageChangeCallback = cb
-            registerOnPageChangeCallback(cb)
         }
 
         viewLifecycleOwner.lifecycleScope.launch(Dispatchers.Main) {
-            delay(600)
+            delay(800)
             _pagerIdleFlow.first { it }
             if (_binding == null || !isAdded) return@launch
             if (!webViewPrewarmed) {
-                webViewPrewarmed = true
-                // 推迟到主线程真正空闲时预热 Chromium 内核，避免刚进入主页滑动时卡顿
                 Looper.myQueue().addIdleHandler {
-                    if (_binding != null && isAdded) {
+                    if (_binding == null || !isAdded) return@addIdleHandler false
+                    if (!_pagerIdleFlow.value) return@addIdleHandler true
+                    if (!webViewPrewarmed) {
+                        webViewPrewarmed = true
                         context?.let { ctx ->
                             runCatching { WebView(ctx).destroy() }
                         }
@@ -497,6 +504,7 @@ class MainPage : Fragment(), androidx.appcompat.widget.Toolbar.OnMenuItemClickLi
     var runningStatusScope: Job? = null
 
     override fun onPause() {
+        _binding?.layoutPages?.viewPager?.resetIdleState()
         _pagerIdleFlow.value = true
         super.onPause()
         Log.d("onPause", "MainPagePause")
@@ -535,6 +543,11 @@ class MainPage : Fragment(), androidx.appcompat.widget.Toolbar.OnMenuItemClickLi
             var needForceVerifyRoot = true
 
             while (isActive) {
+                if (lastCardState != null && !_pagerIdleFlow.value) {
+                    _pagerIdleFlow.first { it }
+                    if (!isActive || _binding == null || !isAdded) break
+                }
+
                 val rootOk = withContext(Dispatchers.IO) {
                     RootShellHelper.ensureRootShell(forceVerify = needForceVerifyRoot)
                 }
@@ -603,7 +616,7 @@ class MainPage : Fragment(), androidx.appcompat.widget.Toolbar.OnMenuItemClickLi
                     if (nextCardState == MainCardState.Running) {
                         startStatusScope()
                     }
-                    val waitMs = if (status == ClashStatus.Status.CmdRunning || ClashStatus.isCmdRunning) 350L else 500L
+                    val waitMs = if (status == ClashStatus.Status.CmdRunning || ClashStatus.isCmdRunning) 350L else 1000L
                     withTimeoutOrNull(waitMs) {
                         ClashStatus.statusSignal.first { it != seenEpoch }
                     }
@@ -671,7 +684,7 @@ class MainPage : Fragment(), androidx.appcompat.widget.Toolbar.OnMenuItemClickLi
                         }
                     }
                 }
-                val waitMs = if (status == ClashStatus.Status.CmdRunning || ClashStatus.isCmdRunning) 350L else 500L
+                val waitMs = if (status == ClashStatus.Status.CmdRunning || ClashStatus.isCmdRunning) 350L else 1000L
                 withTimeoutOrNull(waitMs) {
                     ClashStatus.statusSignal.first { it != seenEpoch }
                 }
@@ -740,7 +753,6 @@ class MainPage : Fragment(), androidx.appcompat.widget.Toolbar.OnMenuItemClickLi
         var selectedWebUI = currentWebUI
         var installedPanel: String? = null
 
-        // 顶部标题栏：左标题 + 右状态胶囊
         val badgeDot = View(ctx).apply {
             layoutParams = LinearLayout.LayoutParams(dpInt(6f), dpInt(6f)).apply {
                 marginEnd = dpInt(6f)
@@ -777,7 +789,6 @@ class MainPage : Fragment(), androidx.appcompat.widget.Toolbar.OnMenuItemClickLi
             addView(statusBadge)
         }
 
-        // 底部精简本地状态说明
         val tvCaption = TextView(ctx).apply {
             textSize = 12.5f
             setTextColor(0xFF6B7280.toInt())
@@ -789,7 +800,6 @@ class MainPage : Fragment(), androidx.appcompat.widget.Toolbar.OnMenuItemClickLi
             }
         }
 
-        // Other 自定义地址输入框
         val editOther = EditText(ctx).apply {
             visibility = if (currentWebUI == WebUI.Other) View.VISIBLE else View.GONE
             setText(WebUI.Other.url)
@@ -857,7 +867,6 @@ class MainPage : Fragment(), androidx.appcompat.widget.Toolbar.OnMenuItemClickLi
             }
         }
 
-        // 右侧钢蓝色圆圈更新按钮
         val btnDownloadCircle = ImageButton(ctx).apply {
             setImageResource(R.drawable.ic_refresh)
             setColorFilter(0xFF3B6FA0.toInt(), PorterDuff.Mode.SRC_IN)
@@ -893,7 +902,6 @@ class MainPage : Fragment(), androidx.appcompat.widget.Toolbar.OnMenuItemClickLi
             }
         }
 
-        // Zashboard 风格原生 Spinner 适配器
         val spinnerAdapter = object : ArrayAdapter<WebUI>(ctx, 0, items) {
             override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
                 val row = LinearLayout(ctx).apply {

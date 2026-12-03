@@ -1,18 +1,9 @@
 package com.dashboard.kotlin
 
-import android.os.Bundle
 import android.view.LayoutInflater
-import android.view.View
 import android.view.ViewGroup
 import android.widget.TextView
-import androidx.fragment.app.Fragment
-import androidx.recyclerview.widget.DiffUtil
-import androidx.recyclerview.widget.LinearLayoutManager
-import androidx.recyclerview.widget.ListAdapter
 import androidx.recyclerview.widget.RecyclerView
-import com.dashboard.kotlin.databinding.FragmentLogBinding
-import kotlinx.coroutines.DelicateCoroutinesApi
-import kotlinx.coroutines.flow.first
 
 data class LogLineItem(
     val id: Long,
@@ -21,9 +12,18 @@ data class LogLineItem(
     val version: Int = 0
 )
 
-class LogLineAdapter : ListAdapter<LogLineItem, LogLineAdapter.ViewHolder>(DIFF_CALLBACK) {
+/**
+ * 主线程同步增量适配器：
+ * 彻底消除 AsyncListDiffer 后台回调在手指按下瞬间突袭主线程导致的掉帧，
+ * 仅在 pagerIdleFlow == true 时执行 O(1) 头插/尾插或全量替换。
+ */
+class DirectLogAdapter : RecyclerView.Adapter<DirectLogAdapter.ViewHolder>() {
 
     class ViewHolder(val textView: TextView) : RecyclerView.ViewHolder(textView)
+
+    private val items = ArrayList<LogLineItem>(200)
+
+    override fun getItemCount(): Int = items.size
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): ViewHolder {
         val tv = LayoutInflater.from(parent.context)
@@ -32,83 +32,51 @@ class LogLineAdapter : ListAdapter<LogLineItem, LogLineAdapter.ViewHolder>(DIFF_
     }
 
     override fun onBindViewHolder(holder: ViewHolder, position: Int) {
-        holder.textView.text = getItem(position).formatted
+        holder.textView.text = items[position].formatted
     }
 
-    companion object {
-        private val DIFF_CALLBACK = object : DiffUtil.ItemCallback<LogLineItem>() {
-            override fun areItemsTheSame(oldItem: LogLineItem, newItem: LogLineItem): Boolean =
-                oldItem.id == newItem.id
+    fun replaceAll(newItems: List<LogLineItem>) {
+        items.clear()
+        items.addAll(newItems)
+        notifyDataSetChanged()
+    }
 
-            override fun areContentsTheSame(oldItem: LogLineItem, newItem: LogLineItem): Boolean =
-                oldItem.version == newItem.version && oldItem.raw == newItem.raw
+    fun applyTailOrReplace(newItems: List<LogLineItem>) {
+        val oldSize = items.size
+        if (oldSize > 0 && newItems.size > oldSize) {
+            var prefixSame = true
+            for (i in 0 until oldSize) {
+                val a = items[i]
+                val b = newItems[i]
+                if (a.id != b.id || a.version != b.version || a.raw != b.raw) {
+                    prefixSame = false
+                    break
+                }
+            }
+            if (prefixSame) {
+                val added = newItems.subList(oldSize, newItems.size)
+                items.addAll(added)
+                notifyItemRangeInserted(oldSize, added.size)
+                return
+            }
         }
-    }
-}
-
-open class BaseLogPage : Fragment() {
-    private var _binding: FragmentLogBinding? = null
-    protected val binding get() = _binding!!
-    protected val bindingOrNull get() = _binding
-
-    protected lateinit var logAdapter: LogLineAdapter
-        private set
-    protected lateinit var logLayoutManager: LinearLayoutManager
-        private set
-
-    override fun onCreateView(
-        inflater: LayoutInflater,
-        container: ViewGroup?,
-        savedInstanceState: Bundle?
-    ): View? {
-        _binding = FragmentLogBinding.inflate(inflater, container, false)
-        return binding.root
+        replaceAll(newItems)
     }
 
-    override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
-        super.onViewCreated(view, savedInstanceState)
-        logAdapter = LogLineAdapter()
-        logLayoutManager = LinearLayoutManager(view.context).apply {
-            isItemPrefetchEnabled = true
-            initialPrefetchItemCount = 8
+    fun prependBatch(newBatchNewestFirst: List<LogLineItem>, maxLength: Int) {
+        if (newBatchNewestFirst.isEmpty()) return
+        if (items.isEmpty() || newBatchNewestFirst.size >= maxLength) {
+            items.clear()
+            items.addAll(newBatchNewestFirst.take(maxLength))
+            notifyDataSetChanged()
+            return
         }
-        binding.logRecycler.apply {
-            layoutManager = logLayoutManager
-            adapter = logAdapter
-            itemAnimator = null
-            setHasFixedSize(true)
-            setItemViewCacheSize(24)
+        items.addAll(0, newBatchNewestFirst)
+        notifyItemRangeInserted(0, newBatchNewestFirst.size)
+        if (items.size > maxLength) {
+            val removeCount = items.size - maxLength
+            items.subList(maxLength, items.size).clear()
+            notifyItemRangeRemoved(maxLength, removeCount)
         }
-    }
-
-    @OptIn(DelicateCoroutinesApi::class)
-    protected suspend fun awaitPagerIdle() {
-        val flow = (parentFragment as? MainPage)?.pagerIdleFlow ?: return
-        if (!flow.value) {
-            flow.first { it }
-        }
-    }
-
-    protected fun isRecyclerNearBottom(): Boolean {
-        val rv = _binding?.logRecycler ?: return true
-        val count = logAdapter.itemCount
-        if (count == 0) return true
-        if (!rv.canScrollVertically(1)) return true
-        val lastVisible = logLayoutManager.findLastVisibleItemPosition()
-        return lastVisible == RecyclerView.NO_POSITION || lastVisible >= count - 2
-    }
-
-    protected fun isRecyclerNearTop(): Boolean {
-        val rv = _binding?.logRecycler ?: return true
-        if (logAdapter.itemCount == 0) return true
-        if (!rv.canScrollVertically(-1)) return true
-        val firstVisible = logLayoutManager.findFirstVisibleItemPosition()
-        return firstVisible == RecyclerView.NO_POSITION || firstVisible <= 1
-    }
-
-    override fun onDestroyView() {
-        _binding?.logRecycler?.adapter = null
-        super.onDestroyView()
-        _binding = null
     }
 }

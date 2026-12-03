@@ -1,19 +1,22 @@
 package com.dashboard.kotlin
 
 import android.graphics.Typeface
-import android.os.Bundle
 import android.text.SpannableStringBuilder
 import android.text.Spanned
 import android.text.style.ForegroundColorSpan
 import android.text.style.StyleSpan
+import android.view.LayoutInflater
 import android.view.View
-import androidx.lifecycle.lifecycleScope
+import android.view.ViewGroup
+import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.dashboard.kotlin.clashhelper.ClashConfig
 import com.dashboard.kotlin.clashhelper.ClashStatus
 import com.dashboard.kotlin.clashhelper.WebUiUrlHelper
+import com.dashboard.kotlin.databinding.FragmentLogBinding
 import com.google.gson.Gson
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.DelicateCoroutinesApi
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -21,10 +24,10 @@ import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.OkHttpClient
@@ -33,11 +36,23 @@ import okhttp3.Response
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
 import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicBoolean
 
 @OptIn(DelicateCoroutinesApi::class)
-class KernelLogPage : BaseLogPage() {
+class KernelLogController(
+    parent: ViewGroup,
+    private val scope: CoroutineScope,
+    private val pagerIdleFlow: StateFlow<Boolean>
+) {
     data class WSLog(val type: String?, val payload: String?)
+
+    private val binding = FragmentLogBinding.inflate(LayoutInflater.from(parent.context), parent, false)
+    val rootView: View get() = binding.root
+
+    private val logAdapter = DirectLogAdapter()
+    private val logLayoutManager = LinearLayoutManager(parent.context).apply {
+        isItemPrefetchEnabled = true
+        initialPrefetchItemCount = 8
+    }
 
     private val gson = Gson()
     private val client = OkHttpClient.Builder()
@@ -45,8 +60,8 @@ class KernelLogPage : BaseLogPage() {
         .retryOnConnectionFailure(true)
         .build()
 
-    private val logsLock = Any()
-    private val logs = ArrayDeque<LogLineItem>(MAX_LENGTH)
+    private val pendingLock = Any()
+    private val pendingNewestFirst = ArrayDeque<LogLineItem>(MAX_LENGTH)
     private var nextLogId = 1L
 
     private var webSocket: WebSocket? = null
@@ -54,74 +69,74 @@ class KernelLogPage : BaseLogPage() {
     private var renderJob: Job? = null
     private var activeChannel: Channel<String>? = null
 
-    private val isPageResumed = MutableStateFlow(false)
-    private val hasPendingUpdate = AtomicBoolean(false)
-    private val updateSignal = Channel<Unit>(Channel.CONFLATED)
+    private val isPageActiveFlow = MutableStateFlow(false)
+    private val flushSignal = Channel<Unit>(Channel.CONFLATED)
 
     @Volatile
     private var autoStickTop = true
     private var userDragging = false
+    @Volatile
+    private var destroyed = false
 
-    override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
-        super.onViewCreated(view, savedInstanceState)
-        binding.logRecycler.addOnScrollListener(object : RecyclerView.OnScrollListener() {
-            override fun onScrollStateChanged(recyclerView: RecyclerView, newState: Int) {
-                when (newState) {
-                    RecyclerView.SCROLL_STATE_DRAGGING -> userDragging = true
-                    RecyclerView.SCROLL_STATE_IDLE -> {
-                        if (!recyclerView.canScrollVertically(-1)) {
-                            autoStickTop = true
+    init {
+        binding.logRecycler.apply {
+            layoutManager = logLayoutManager
+            adapter = logAdapter
+            itemAnimator = null
+            setHasFixedSize(true)
+            setItemViewCacheSize(24)
+            addOnScrollListener(object : RecyclerView.OnScrollListener() {
+                override fun onScrollStateChanged(recyclerView: RecyclerView, newState: Int) {
+                    when (newState) {
+                        RecyclerView.SCROLL_STATE_DRAGGING -> userDragging = true
+                        RecyclerView.SCROLL_STATE_IDLE -> {
+                            if (!recyclerView.canScrollVertically(-1)) {
+                                autoStickTop = true
+                            }
+                            userDragging = false
                         }
-                        userDragging = false
                     }
                 }
-            }
 
-            override fun onScrolled(recyclerView: RecyclerView, dx: Int, dy: Int) {
-                if (userDragging && dy != 0) {
-                    autoStickTop = !recyclerView.canScrollVertically(-1)
+                override fun onScrolled(recyclerView: RecyclerView, dx: Int, dy: Int) {
+                    if (userDragging && dy != 0) {
+                        autoStickTop = !recyclerView.canScrollVertically(-1)
+                    }
                 }
-            }
-        })
+            })
+        }
     }
 
-    override fun onStart() {
-        super.onStart()
+    fun setPageActive(active: Boolean) {
+        isPageActiveFlow.value = active
+        if (active) {
+            flushSignal.trySend(Unit)
+        }
+    }
+
+    fun onHostStart() {
+        if (destroyed || streamJob?.isActive == true) return
         startStreaming()
     }
 
-    override fun onResume() {
-        super.onResume()
-        isPageResumed.value = true
-        hasPendingUpdate.set(true)
-        updateSignal.trySend(Unit)
-    }
-
-    override fun onPause() {
-        isPageResumed.value = false
-        super.onPause()
-    }
-
-    override fun onStop() {
-        isPageResumed.value = false
+    fun onHostStop() {
         stopStreaming()
-        super.onStop()
     }
 
-    override fun onDestroyView() {
-        isPageResumed.value = false
+    fun onHostDestroy() {
+        destroyed = true
         stopStreaming()
-        super.onDestroyView()
+        binding.logRecycler.adapter = null
+        runCatching { client.dispatcher.executorService.shutdownNow() }
     }
 
-    override fun onDestroy() {
-        stopStreaming()
-        client.dispatcher.executorService.shutdownNow()
-        super.onDestroy()
+    private suspend fun awaitPagerIdle() {
+        if (!pagerIdleFlow.value) {
+            pagerIdleFlow.first { it }
+        }
     }
 
     private fun startStreaming() {
-        if (streamJob?.isActive == true) return
         stopStreaming()
 
         val channel = Channel<String>(
@@ -130,20 +145,20 @@ class KernelLogPage : BaseLogPage() {
         )
         activeChannel = channel
 
-        // 1. 后台常驻采集与自动重连（仅 App 前台处于 STARTED 时运行，退后台自动断开）
-        streamJob = viewLifecycleOwner.lifecycleScope.launch(Dispatchers.Default) {
+        // 1. 前台常驻 WebSocket 采集与自动重连
+        streamJob = scope.launch(Dispatchers.Default) {
             val consumerJob = launch {
                 consumeLogs(channel)
             }
             try {
-                while (isActive && activeChannel === channel) {
+                while (isActive && !destroyed && activeChannel === channel) {
                     val wsUrl = withContext(Dispatchers.IO) {
                         val endpoint = WebUiUrlHelper.parseController(ClashConfig.extController)
                         val token = WebUiUrlHelper.encodeRfc3986(ClashConfig.secret)
                         val level = WebUiUrlHelper.encodeRfc3986(ClashConfig.logLevel)
                         "ws://${endpoint.originHost}:${endpoint.port}/logs?token=$token&level=$level"
                     }
-                    if (!isActive || activeChannel !== channel) break
+                    if (!isActive || destroyed || activeChannel !== channel) break
 
                     val closedSignal = CompletableDeferred<Unit>()
                     val request = Request.Builder().url(wsUrl).build()
@@ -181,7 +196,7 @@ class KernelLogPage : BaseLogPage() {
                         runCatching { ws.cancel() }
                     }
 
-                    if (!isActive || activeChannel !== channel) break
+                    if (!isActive || destroyed || activeChannel !== channel) break
                     val retryEpoch = ClashStatus.statusEpoch
                     withTimeoutOrNull(RECONNECT_DELAY_MS) {
                         ClashStatus.statusSignal.first { it != retryEpoch }
@@ -192,33 +207,44 @@ class KernelLogPage : BaseLogPage() {
             }
         }
 
-        // 2. 独立渲染协程：滑动期间严格冻结，静止后立即同步最新快照
-        renderJob = viewLifecycleOwner.lifecycleScope.launch(Dispatchers.Default) {
-            while (isActive) {
-                if (!hasPendingUpdate.getAndSet(false)) {
-                    updateSignal.receiveCatching().getOrNull() ?: break
-                    hasPendingUpdate.set(false)
+        // 2. 独立增量渲染协程：零 AsyncListDiffer 延迟竞态，仅在完全静止时 O(1) 头插
+        renderJob = scope.launch(Dispatchers.Default) {
+            while (isActive && !destroyed) {
+                if (pendingCount() == 0) {
+                    flushSignal.receiveCatching().getOrNull() ?: break
+                }
+                if (!isActive || destroyed) break
+
+                if (!isPageActiveFlow.value && logAdapter.itemCount > 0) {
+                    withTimeoutOrNull(BG_SYNC_INTERVAL_MS) {
+                        isPageActiveFlow.first { it }
+                    }
+                    if (!isActive || destroyed) break
                 }
 
                 awaitPagerIdle()
-                if (!isActive) break
+                if (!isActive || destroyed) break
 
-                val resumed = isPageResumed.value
-                val shouldRender = resumed || logAdapter.itemCount == 0
-                if (shouldRender) {
-                    renderToMain()
-                    delay(if (resumed) UI_REFRESH_INTERVAL_MS else BG_SYNC_INTERVAL_MS)
-                } else {
-                    // 非当前页低频空闲预同步，确保滑入第 3 页瞬间即可看到最新日志
-                    val wokeByResume = withTimeoutOrNull(BG_SYNC_INTERVAL_MS) {
-                        isPageResumed.first { it }
-                        true
-                    } == true
-                    awaitPagerIdle()
-                    if (!isActive) break
-                    if (wokeByResume || hasPendingUpdate.getAndSet(false) || logAdapter.itemCount != getLogCount()) {
-                        renderToMain()
+                val flushed = withContext(Dispatchers.Main) {
+                    if (destroyed) return@withContext true
+                    if (!pagerIdleFlow.value) return@withContext false
+                    val batch = drainPendingBatch()
+                    if (batch.isNotEmpty()) {
+                        logAdapter.prependBatch(batch, MAX_LENGTH)
+                        if (autoStickTop) {
+                            logLayoutManager.scrollToPositionWithOffset(0, 0)
+                        }
                     }
+                    true
+                }
+
+                if (!flushed) {
+                    flushSignal.trySend(Unit)
+                    continue
+                }
+
+                if (isPageActiveFlow.value) {
+                    delay(UI_REFRESH_INTERVAL_MS)
                 }
             }
         }
@@ -238,23 +264,38 @@ class KernelLogPage : BaseLogPage() {
     private suspend fun consumeLogs(channel: Channel<String>) {
         while (true) {
             val first = channel.receiveCatching().getOrNull() ?: break
-            appendRawLog(first)
+            val parsedBatch = ArrayList<LogLineItem>(16)
+            parsedBatch.add(parseLogItem(first))
 
             var drained = 0
             while (drained < MAX_BATCH_DRAIN) {
                 val next = channel.tryReceive().getOrNull() ?: break
-                appendRawLog(next)
+                parsedBatch.add(parseLogItem(next))
                 drained++
             }
 
-            hasPendingUpdate.set(true)
-            updateSignal.trySend(Unit)
+            synchronized(pendingLock) {
+                for (item in parsedBatch) {
+                    if (pendingNewestFirst.size >= MAX_LENGTH) {
+                        pendingNewestFirst.removeLast()
+                    }
+                    pendingNewestFirst.addFirst(item)
+                }
+            }
+            flushSignal.trySend(Unit)
         }
     }
 
-    private fun getLogCount(): Int = synchronized(logsLock) { logs.size }
+    private fun pendingCount(): Int = synchronized(pendingLock) { pendingNewestFirst.size }
 
-    private fun appendRawLog(rawLog: String) {
+    private fun drainPendingBatch(): List<LogLineItem> = synchronized(pendingLock) {
+        if (pendingNewestFirst.isEmpty()) return emptyList()
+        val list = ArrayList<LogLineItem>(pendingNewestFirst)
+        pendingNewestFirst.clear()
+        list
+    }
+
+    private fun parseLogItem(rawLog: String): LogLineItem {
         val parsed = runCatching { gson.fromJson(rawLog, WSLog::class.java) }.getOrNull()
         val type = parsed?.type?.takeIf { it.isNotBlank() } ?: "error"
         val payload = parsed?.payload ?: rawLog
@@ -267,33 +308,15 @@ class KernelLogPage : BaseLogPage() {
         sb.append('\u00A0')
         sb.append(payload)
 
-        synchronized(logsLock) {
-            if (logs.size >= MAX_LENGTH) {
-                logs.removeLast()
-            }
-            logs.addFirst(LogLineItem(id = nextLogId++, raw = rawLog, formatted = sb))
-        }
-    }
-
-    private suspend fun renderToMain() {
-        val snapshot = synchronized(logsLock) { logs.toList() }
-        withContext(Dispatchers.Main) {
-            if (!isAdded || view == null || bindingOrNull == null) return@withContext
-            val stickTop = autoStickTop
-            logAdapter.submitList(snapshot) {
-                if (stickTop && snapshot.isNotEmpty() && isAdded && bindingOrNull != null) {
-                    logLayoutManager.scrollToPositionWithOffset(0, 0)
-                }
-            }
-        }
+        return LogLineItem(id = nextLogId++, raw = rawLog, formatted = sb)
     }
 
     companion object {
         private const val MAX_LENGTH = 100
         private const val CHANNEL_CAPACITY = 200
         private const val MAX_BATCH_DRAIN = 200
-        private const val UI_REFRESH_INTERVAL_MS = 120L
-        private const val BG_SYNC_INTERVAL_MS = 1200L
+        private const val UI_REFRESH_INTERVAL_MS = 100L
+        private const val BG_SYNC_INTERVAL_MS = 1000L
         private const val RECONNECT_DELAY_MS = 1500L
 
         private const val COLOR_INFO = 0xFF58C3F2.toInt()
