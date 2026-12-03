@@ -1,7 +1,10 @@
 package com.dashboard.kotlin
 
-import android.text.TextUtils
-import androidx.core.text.HtmlCompat
+import android.graphics.Typeface
+import android.text.SpannableStringBuilder
+import android.text.Spanned
+import android.text.style.ForegroundColorSpan
+import android.text.style.StyleSpan
 import androidx.lifecycle.lifecycleScope
 import com.dashboard.kotlin.clashhelper.ClashConfig
 import com.dashboard.kotlin.clashhelper.WebUiUrlHelper
@@ -27,7 +30,8 @@ class KernelLogPage : BaseLogPage() {
     private var webSocket: WebSocket? = null
     private var logJob: Job? = null
     private var activeChannel: Channel<String>? = null
-    private val logs = ArrayDeque<String>(MAX_LENGTH)
+    private val logs = ArrayDeque<LogLineItem>(MAX_LENGTH)
+    private var nextLogId = 1L
 
     override fun onResume() {
         super.onResume()
@@ -41,6 +45,13 @@ class KernelLogPage : BaseLogPage() {
         activeChannel = channel
 
         logJob = viewLifecycleOwner.lifecycleScope.launch(Dispatchers.Default) {
+            // 等待 ViewPager2 翻页动画完全静止后再建连与更新列表，保证 100% 丝滑不掉帧
+            awaitPagerIdle()
+            if (!isActive || activeChannel !== channel) {
+                channel.close()
+                return@launch
+            }
+
             val wsUrl = withContext(Dispatchers.IO) {
                 val endpoint = WebUiUrlHelper.parseController(ClashConfig.extController)
                 val token = WebUiUrlHelper.encodeRfc3986(ClashConfig.secret)
@@ -89,12 +100,14 @@ class KernelLogPage : BaseLogPage() {
     }
 
     private suspend fun handleLog(channel: Channel<String>) {
-        renderToMain()
+        if (logs.isNotEmpty() && logAdapter.itemCount == 0) {
+            renderToMain()
+        }
         while (true) {
             val first = channel.receiveCatching().getOrNull() ?: break
             appendRawLog(first)
 
-            // 批量排空当前队列中积压的日志，合并为一次渲染
+            // 批量排空当前队列中积压的日志，合并为一次列表差异提交
             var drained = 0
             while (drained < MAX_BATCH_DRAIN) {
                 val next = channel.tryReceive().getOrNull() ?: break
@@ -102,8 +115,8 @@ class KernelLogPage : BaseLogPage() {
                 drained++
             }
 
+            awaitPagerIdle()
             renderToMain()
-            // 节流间隔，保证高频刷屏时主线程始终流畅不 ANR
             delay(UI_REFRESH_INTERVAL_MS)
         }
     }
@@ -112,27 +125,32 @@ class KernelLogPage : BaseLogPage() {
         val parsed = runCatching { gson.fromJson(rawLog, WSLog::class.java) }.getOrNull()
         val type = parsed?.type?.takeIf { it.isNotBlank() } ?: "error"
         val payload = parsed?.payload ?: rawLog
-        val safeType = TextUtils.htmlEncode(type)
-        val safePayload = TextUtils.htmlEncode(payload)
-        val color = levelToColor[type] ?: "#58C3F2"
-        val html = "<span style='color:$color'><strong>$safeType</strong></span>" +
-            "&nbsp;<span>$safePayload</span><br/>"
+        val color = levelToColor[type] ?: COLOR_INFO
+
+        val sb = SpannableStringBuilder()
+        sb.append(type)
+        sb.setSpan(ForegroundColorSpan(color), 0, type.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        sb.setSpan(StyleSpan(Typeface.BOLD), 0, type.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        sb.append('\u00A0')
+        sb.append(payload)
+
         if (logs.size >= MAX_LENGTH) {
             logs.removeLast()
         }
-        logs.addFirst(html)
+        logs.addFirst(LogLineItem(id = nextLogId++, raw = rawLog, formatted = sb))
     }
 
     private suspend fun renderToMain() {
-        val snapshotHtml = logs.joinToString("")
-        val spanned = HtmlCompat.fromHtml(
-            snapshotHtml,
-            HtmlCompat.FROM_HTML_MODE_LEGACY
-        )
+        val snapshot = logs.toList()
         withContext(Dispatchers.Main) {
-            if (!isAdded || view == null) return@withContext
-            val b = bindingOrNull ?: return@withContext
-            b.logCat.text = spanned
+            if (!isAdded || view == null || bindingOrNull == null) return@withContext
+            val stickTop = isRecyclerNearTop()
+            logAdapter.submitList(snapshot) {
+                val b = bindingOrNull ?: return@submitList
+                if (stickTop && snapshot.isNotEmpty() && isAdded) {
+                    b.logRecycler.scrollToPosition(0)
+                }
+            }
         }
     }
 
@@ -142,11 +160,16 @@ class KernelLogPage : BaseLogPage() {
         private const val MAX_BATCH_DRAIN = 200
         private const val UI_REFRESH_INTERVAL_MS = 250L
 
+        private const val COLOR_INFO = 0xFF58C3F2.toInt()
+        private const val COLOR_WARN = 0xFFCC5ABB.toInt()
+        private const val COLOR_ERR = 0xFFC11C1C.toInt()
+        private const val COLOR_DEBUG = 0xFF389D3D.toInt()
+
         private val levelToColor = mapOf(
-            "info" to "#58C3F2",
-            "warning" to "#CC5ABB",
-            "error" to "#C11C1C",
-            "debug" to "#389D3D",
+            "info" to COLOR_INFO,
+            "warning" to COLOR_WARN,
+            "error" to COLOR_ERR,
+            "debug" to COLOR_DEBUG,
         )
     }
 }

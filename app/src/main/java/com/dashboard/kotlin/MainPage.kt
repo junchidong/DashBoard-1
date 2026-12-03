@@ -22,6 +22,7 @@ import androidx.core.widget.addTextChangedListener
 import androidx.fragment.app.Fragment
 import androidx.lifecycle.lifecycleScope
 import androidx.navigation.findNavController
+import androidx.recyclerview.widget.RecyclerView
 import androidx.viewpager2.adapter.FragmentStateAdapter
 import androidx.viewpager2.widget.ViewPager2
 import com.dashboard.kotlin.MApplication.Companion.KV
@@ -33,6 +34,9 @@ import com.dashboard.kotlin.clashhelper.WebUI
 import com.dashboard.kotlin.databinding.FragmentMainPageBinding
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import org.json.JSONObject
 import java.util.Locale
@@ -61,6 +65,12 @@ class MainPage : Fragment(), androidx.appcompat.widget.Toolbar.OnMenuItemClickLi
     private var lastCardState: MainCardState? = null
     private val rootRetrySignal = MutableSharedFlow<Unit>(extraBufferCapacity = 2)
 
+    private val _pagerIdleFlow = MutableStateFlow(true)
+    val pagerIdleFlow: StateFlow<Boolean> = _pagerIdleFlow.asStateFlow()
+    private var pendingResourceText: String? = null
+    private var lastSavedPageIndex: Int = -1
+    private var pageChangeCallback: ViewPager2.OnPageChangeCallback? = null
+
     override fun onCreateView(
         inflater: LayoutInflater, container: ViewGroup?,
         savedInstanceState: Bundle?
@@ -70,6 +80,12 @@ class MainPage : Fragment(), androidx.appcompat.widget.Toolbar.OnMenuItemClickLi
     }
 
     override fun onDestroyView() {
+        pageChangeCallback?.let { cb ->
+            _binding?.layoutPages?.viewPager?.unregisterOnPageChangeCallback(cb)
+        }
+        pageChangeCallback = null
+        pendingResourceText = null
+        _pagerIdleFlow.value = true
         super.onDestroyView()
         autoReturnJob?.cancel()
         autoReturnJob = null
@@ -277,24 +293,59 @@ class MainPage : Fragment(), androidx.appcompat.widget.Toolbar.OnMenuItemClickLi
                     else -> KernelLogPage()
                 }
             }
+            // 常驻全部 3 页（空白页 / 命令日志 / 内核日志），彻底消除滑动中途创建 Fragment 的掉帧
+            offscreenPageLimit = 2
+            (getChildAt(0) as? RecyclerView)?.apply {
+                overScrollMode = View.OVER_SCROLL_NEVER
+                itemAnimator = null
+                setHasFixedSize(true)
+            }
 
-            setCurrentItem(KV.getInt("ViewPagerIndex", 0), false)
-            registerOnPageChangeCallback(
-                object : ViewPager2.OnPageChangeCallback() {
-                    override fun onPageSelected(position: Int) {
-                        KV.putInt("ViewPagerIndex", position)
+            val savedIdx = KV.getInt("ViewPagerIndex", 0).coerceIn(0, 2)
+            lastSavedPageIndex = savedIdx
+            _pagerIdleFlow.value = true
+            setCurrentItem(savedIdx, false)
+
+            val cb = object : ViewPager2.OnPageChangeCallback() {
+                override fun onPageScrollStateChanged(state: Int) {
+                    val isIdle = (state == ViewPager2.SCROLL_STATE_IDLE)
+                    _pagerIdleFlow.value = isIdle
+                    if (isIdle) {
+                        val cur = currentItem
+                        if (cur != lastSavedPageIndex) {
+                            lastSavedPageIndex = cur
+                            KV.putInt("ViewPagerIndex", cur)
+                        }
+                        val pending = pendingResourceText
+                        if (pending != null) {
+                            pendingResourceText = null
+                            _binding?.layoutButtons?.resourcesStatusText?.let { tv ->
+                                if (tv.text?.toString() != pending) {
+                                    tv.text = pending
+                                }
+                            }
+                        }
                     }
-                })
+                }
+            }
+            pageChangeCallback = cb
+            registerOnPageChangeCallback(cb)
         }
 
         viewLifecycleOwner.lifecycleScope.launch(Dispatchers.Main) {
-            delay(200)
+            delay(600)
+            _pagerIdleFlow.first { it }
             if (_binding == null || !isAdded) return@launch
             if (!webViewPrewarmed) {
                 webViewPrewarmed = true
-                // 仅在进程内首次进入主页时预热 Chromium 内核并立即销毁临时视图，避免重复创建孤立实例
-                context?.let { ctx ->
-                    runCatching { WebView(ctx).destroy() }
+                // 推迟到主线程真正空闲时预热 Chromium 内核，避免刚进入主页滑动时卡顿
+                Looper.myQueue().addIdleHandler {
+                    if (_binding != null && isAdded) {
+                        context?.let { ctx ->
+                            runCatching { WebView(ctx).destroy() }
+                        }
+                    }
+                    false
                 }
             }
         }
@@ -428,13 +479,17 @@ class MainPage : Fragment(), androidx.appcompat.widget.Toolbar.OnMenuItemClickLi
                     compactSpeed(CommandHelper.autoUnitForSpeed(jsonObject.optString("down")))
                 val res = CommandHelper.autoUnitForSize(jsonObject.optString("RES"))
                 val cpu = jsonObject.optString("CPU")
-                b.layoutButtons.resourcesStatusText.text =
-                    getString(R.string.netspeed_status_text).format(
-                        upText,
-                        downText,
-                        res,
-                        cpu
-                    )
+                val formatted = getString(R.string.netspeed_status_text).format(
+                    upText,
+                    downText,
+                    res,
+                    cpu
+                )
+                if (!_pagerIdleFlow.value) {
+                    pendingResourceText = formatted
+                } else if (b.layoutButtons.resourcesStatusText.text?.toString() != formatted) {
+                    b.layoutButtons.resourcesStatusText.text = formatted
+                }
             }
         }
     }
