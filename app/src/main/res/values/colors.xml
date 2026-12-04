@@ -1,10 +1,63 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="icon_background">#c5deed</color>
-    <color name="gray">#607D8B</color>
-    <color name="error">#FF0000</color>
-    <color name="colorPrimary">#336699</color>
-    <color name="colorPrimaryDark">#154A74</color>
-    <color name="green">#00C54C</color>
-    <color name="orange">#F84800</color>
+    <!-- 启动图标与品牌色 -->
+    <color name="icon_background">#C5DEED</color>
+    <color name="colorPrimary">#0066D6</color>
+    <color name="colorPrimaryDark">#004EA8</color>
+    <color name="error">#C5221F</color>
+
+    <!-- 语义化层级画布与表面色 (Light) -->
+    <color name="bg_canvas">#F2F2F7</color>
+    <color name="bg_surface">#FFFFFF</color>
+    <color name="bg_surface_secondary">#EBEBF0</color>
+    <color name="divider_hairline">#E5E5EA</color>
+    <color name="border_subtle">#E5E5EA</color>
+    <color name="sheet_grabber">#C7C7CC</color>
+
+    <!-- 文本语义色（满足 WCAG AA >= 4.5:1） -->
+    <color name="text_primary">#1C1C1E</color>
+    <color name="text_secondary">#636366</color>
+    <color name="text_on_accent">#FFFFFF</color>
+    <color name="text_on_hero">#FFFFFF</color>
+    <color name="text_on_hero_secondary">#E6FFFFFF</color>
+
+    <!-- 主交互与高亮强调色 -->
+    <color name="accent_primary">#0066D6</color>
+    <color name="accent_button_bg">#0066D6</color>
+    <color name="accent_soft_bg">#E8F2FF</color>
+    <color name="accent_soft_stroke">#93C5FD</color>
+    <color name="accent_soft_text">#005BBF</color>
+
+    <!-- 状态主卡片背景色 -->
+    <color name="signal_active_hero">#1B7F4B</color>
+    <color name="signal_idle_hero">#4B5563</color>
+    <color name="signal_busy_hero">#0066D6</color>
+    <color name="signal_danger_hero">#C5221F</color>
+
+    <!-- 标签/状态胶囊语义色 -->
+    <color name="signal_active_dot">#22C55E</color>
+    <color name="signal_active_bg">#E8F5EC</color>
+    <color name="signal_active_stroke">#16A34A</color>
+    <color name="signal_active_text">#166534</color>
+
+    <color name="signal_warn_dot">#D97706</color>
+    <color name="signal_warn_bg">#FEF3C7</color>
+    <color name="signal_warn_text">#92400E</color>
+
+    <color name="signal_danger_bg">#FEE2E2</color>
+    <color name="signal_danger_text">#B91C1C</color>
+
+    <color name="badge_purple_bg">#F3E8FF</color>
+    <color name="badge_purple_text">#6B21A8</color>
+    <color name="badge_teal_bg">#E0F7F4</color>
+    <color name="badge_teal_text">#115E59</color>
+    <color name="badge_neutral_bg">#EBEBF0</color>
+    <color name="badge_neutral_text">#374151</color>
+
+    <!-- 日志语法高亮色（浅底高对比度） -->
+    <color name="log_time">#B45309</color>
+    <color name="log_info">#0369A1</color>
+    <color name="log_warn">#A21CAF</color>
+    <color name="log_error">#B91C1C</color>
+    <color name="log_debug">#15803D</color>
 </resources>

@@ -1,14 +1,17 @@
 <resources>
     <string name="app_name">DashBoard</string>
+    <string name="title_console">控制台</string>
     <string name="title_ip_check">IP 检查</string>
     <string name="title_speed_test">网络测速</string>
     <string name="title_web_dashboard">网页面板</string>
     <string name="clash_enable">Clash 运行正常</string>
     <string name="clash_disable">Clash 已停止</string>
     <string name="clash_charging">命令执行中</string>
-    <string name="sui_disable">未授予root权限\n请使用Sui或Magisk授权</string>
-    <string name="netspeed_status_text">上传 %s 下载 %s\nRES %s CPU %s</string>
-    <string name="menu_update_kernel">更新内核 / GeoX</string>
-    <string name="menu_update_config">热更新配置</string>
-    <string name="warn_no_root">未获取到root</string>
+    <string name="sui_disable">未授予 Root 权限\n请使用 Sui 或 Magisk 授权</string>
+    <string name="netspeed_status_text">↑ %1$s   ↓ %2$s\nRES %3$s · CPU %4$s</string>
+    <string name="menu_update_kernel">更新内核与 GeoX</string>
+    <string name="menu_update_config">热重载配置</string>
+    <string name="cd_delete_rule">删除规则</string>
+    <string name="cd_clear_input">清除输入</string>
+    <string name="cd_close">关闭</string>
 </resources>

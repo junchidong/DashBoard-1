@@ -3,10 +3,10 @@
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="#F4F6F9"
+    android:background="@color/bg_canvas"
     android:orientation="vertical">
 
-    <!-- 顶部极简导航栏 -->
+    <!-- 顶部原版极简操作栏：标题 + 热点代理图标切换 + 重置 + 保存 -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="56dp"
@@ -20,48 +20,51 @@
             android:layout_height="wrap_content"
             android:layout_weight="1"
             android:text="网络联动规则"
-            android:textColor="#111827"
-            android:textSize="19sp"
+            android:textColor="@color/text_primary"
+            android:textSize="20sp"
             android:textStyle="bold" />
 
         <ImageButton
             android:id="@+id/btn_hotspot_proxy"
-            android:layout_width="36dp"
-            android:layout_height="36dp"
-            android:layout_marginEnd="8dp"
+            android:layout_width="44dp"
+            android:layout_height="44dp"
+            android:layout_marginEnd="6dp"
             android:background="@null"
-            android:contentDescription="热点代理"
-            android:padding="7dp"
+            android:contentDescription="热点共享代理开关"
+            android:padding="10dp"
             android:scaleType="centerInside"
             android:src="@drawable/ic_hotspot_off" />
 
         <TextView
             android:id="@+id/btn_reset"
             android:layout_width="wrap_content"
-            android:layout_height="36dp"
+            android:layout_height="40dp"
             android:layout_marginEnd="8dp"
+            android:clickable="true"
+            android:focusable="true"
             android:gravity="center"
             android:paddingStart="12dp"
             android:paddingEnd="12dp"
             android:text="重置"
-            android:textColor="#6B7280"
-            android:textSize="13sp"
+            android:textColor="@color/text_secondary"
+            android:textSize="13.5sp"
             android:textStyle="bold" />
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/btn_save"
             android:layout_width="wrap_content"
-            android:layout_height="36dp"
+            android:layout_height="40dp"
             android:insetTop="0dp"
             android:insetBottom="0dp"
-            android:minWidth="68dp"
+            android:minWidth="70dp"
             android:paddingStart="16dp"
             android:paddingEnd="16dp"
             android:text="保存"
-            android:textColor="#FFFFFF"
-            android:textSize="13sp"
-            app:backgroundTint="#3B6FA0"
-            app:cornerRadius="18dp" />
+            android:textColor="@color/text_on_accent"
+            android:textSize="13.5sp"
+            android:textStyle="bold"
+            app:backgroundTint="@color/accent_button_bg"
+            app:cornerRadius="20dp" />
     </LinearLayout>
 
     <LinearLayout
@@ -71,32 +74,25 @@
         android:orientation="vertical"
         android:paddingStart="14dp"
         android:paddingEnd="14dp"
-        android:paddingBottom="10dp">
+        android:paddingBottom="14dp">
 
-        <!-- 卡片 1：当前网络状态与一键拾取 -->
+        <!-- 卡片 1：当前网络状态 + 右侧快捷拾取胶囊 -->
         <com.google.android.material.card.MaterialCardView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="4dp"
-            app:cardBackgroundColor="#FFFFFF"
-            app:cardCornerRadius="16dp"
-            app:cardElevation="0dp"
-            app:strokeColor="#E5E7EB"
-            app:strokeWidth="1dp">
+            style="@style/AppleGroupedCard"
+            android:layout_marginTop="4dp">
 
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:gravity="center_vertical"
                 android:orientation="horizontal"
-                android:padding="12dp">
+                android:padding="14dp">
 
                 <View
                     android:id="@+id/view_net_dot"
-                    android:layout_width="9dp"
-                    android:layout_height="9dp"
-                    android:layout_marginEnd="10dp"
-                    android:background="#22C55E" />
+                    android:layout_width="10dp"
+                    android:layout_height="10dp"
+                    android:layout_marginEnd="10dp" />
 
                 <LinearLayout
                     android:layout_width="0dp"
@@ -110,9 +106,9 @@
                         android:layout_height="wrap_content"
                         android:ellipsize="end"
                         android:maxLines="1"
-                        android:text="正在读取网络..."
-                        android:textColor="#111827"
-                        android:textSize="14sp"
+                        android:text="正在读取网络…"
+                        android:textColor="@color/text_primary"
+                        android:textSize="15.5sp"
                         android:textStyle="bold" />
 
                     <TextView
@@ -122,72 +118,81 @@
                         android:layout_marginTop="2dp"
                         android:ellipsize="end"
                         android:fontFamily="monospace"
+                        android:fontFeatureSettings="tnum"
                         android:maxLines="1"
                         android:text="--:--:--:--:--:--"
-                        android:textColor="#6B7280"
-                        android:textSize="11sp" />
+                        android:textColor="@color/text_secondary"
+                        android:textSize="12sp" />
                 </LinearLayout>
 
-                <TextView
-                    android:id="@+id/btn_fill_ssid"
+                <!-- 右侧快捷拾取胶囊组：按图 1 保持水平并排 -->
+                <LinearLayout
+                    android:id="@+id/row_quick_pick"
                     android:layout_width="wrap_content"
-                    android:layout_height="30dp"
+                    android:layout_height="wrap_content"
                     android:layout_marginStart="6dp"
-                    android:gravity="center"
-                    android:paddingStart="10dp"
-                    android:paddingEnd="10dp"
-                    android:text="+ SSID"
-                    android:textColor="#3B6FA0"
-                    android:textSize="12sp"
-                    android:textStyle="bold" />
+                    android:gravity="center_vertical|end"
+                    android:orientation="horizontal">
 
-                <TextView
-                    android:id="@+id/btn_fill_bssid"
-                    android:layout_width="wrap_content"
-                    android:layout_height="30dp"
-                    android:layout_marginStart="6dp"
-                    android:gravity="center"
-                    android:paddingStart="10dp"
-                    android:paddingEnd="10dp"
-                    android:text="+ BSSID"
-                    android:textColor="#3B6FA0"
-                    android:textSize="12sp"
-                    android:textStyle="bold" />
+                    <TextView
+                        android:id="@+id/btn_fill_ssid"
+                        android:layout_width="wrap_content"
+                        android:layout_height="32dp"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:gravity="center"
+                        android:paddingStart="10dp"
+                        android:paddingEnd="10dp"
+                        android:text="+ SSID"
+                        android:textColor="@color/accent_soft_text"
+                        android:textSize="12sp"
+                        android:textStyle="bold" />
 
-                <TextView
-                    android:id="@+id/btn_fill_cell"
-                    android:layout_width="wrap_content"
-                    android:layout_height="30dp"
-                    android:layout_marginStart="6dp"
-                    android:gravity="center"
-                    android:paddingStart="12dp"
-                    android:paddingEnd="12dp"
-                    android:text="+ cell"
-                    android:textColor="#3B6FA0"
-                    android:textSize="12sp"
-                    android:textStyle="bold"
-                    android:visibility="gone" />
+                    <TextView
+                        android:id="@+id/btn_fill_bssid"
+                        android:layout_width="wrap_content"
+                        android:layout_height="32dp"
+                        android:layout_marginStart="6dp"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:gravity="center"
+                        android:paddingStart="10dp"
+                        android:paddingEnd="10dp"
+                        android:text="+ BSSID"
+                        android:textColor="@color/accent_soft_text"
+                        android:textSize="12sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/btn_fill_cell"
+                        android:layout_width="wrap_content"
+                        android:layout_height="32dp"
+                        android:layout_marginStart="6dp"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:gravity="center"
+                        android:paddingStart="12dp"
+                        android:paddingEnd="12dp"
+                        android:text="+ 移动网络"
+                        android:textColor="@color/accent_soft_text"
+                        android:textSize="12sp"
+                        android:textStyle="bold"
+                        android:visibility="gone" />
+                </LinearLayout>
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
 
         <!-- 卡片 2：规则编辑区 -->
         <com.google.android.material.card.MaterialCardView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="10dp"
-            app:cardBackgroundColor="#FFFFFF"
-            app:cardCornerRadius="16dp"
-            app:cardElevation="0dp"
-            app:strokeColor="#E5E7EB"
-            app:strokeWidth="1dp">
+            style="@style/AppleGroupedCard"
+            android:layout_marginTop="10dp">
 
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:orientation="vertical"
-                android:padding="12dp">
+                android:padding="14dp">
 
-                <!-- 第一行：左输入匹配键，右下拉动作 -->
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
@@ -197,25 +202,26 @@
                     <EditText
                         android:id="@+id/et_match_key"
                         android:layout_width="0dp"
-                        android:layout_height="40dp"
+                        android:layout_height="44dp"
                         android:layout_weight="1"
-                        android:hint="输入 SSID / BSSID / cell:"
+                        android:background="@drawable/bg_input_box"
+                        android:hint="输入 SSID / BSSID / cell:..."
                         android:inputType="textNoSuggestions"
                         android:paddingStart="12dp"
                         android:paddingEnd="12dp"
                         android:singleLine="true"
-                        android:textColor="#111827"
-                        android:textColorHint="#9CA3AF"
-                        android:textSize="13sp" />
+                        android:textColor="@color/text_primary"
+                        android:textColorHint="@color/text_secondary"
+                        android:textSize="13.5sp" />
 
                     <Spinner
                         android:id="@+id/sp_action"
                         android:layout_width="116dp"
-                        android:layout_height="40dp"
-                        android:layout_marginStart="8dp" />
+                        android:layout_height="44dp"
+                        android:layout_marginStart="8dp"
+                        android:background="@drawable/bg_input_box" />
                 </LinearLayout>
 
-                <!-- 第二行：目标选择/输入（直连与规则模式下自动隐藏）+ 备注 + 添加按钮 -->
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
@@ -226,47 +232,50 @@
                     <AutoCompleteTextView
                         android:id="@+id/et_target"
                         android:layout_width="0dp"
-                        android:layout_height="40dp"
+                        android:layout_height="44dp"
                         android:layout_marginEnd="8dp"
                         android:layout_weight="1"
+                        android:background="@drawable/bg_input_box"
                         android:completionThreshold="0"
-                        android:hint="目标节点 (如 PROXY:Tencent)"
+                        android:hint="目标节点 (如 PROXY:节点)"
                         android:inputType="textNoSuggestions"
                         android:paddingStart="12dp"
                         android:paddingEnd="12dp"
                         android:singleLine="true"
-                        android:textColor="#111827"
-                        android:textColorHint="#9CA3AF"
-                        android:textSize="13sp" />
+                        android:textColor="@color/text_primary"
+                        android:textColorHint="@color/text_secondary"
+                        android:textSize="13.5sp" />
 
                     <EditText
                         android:id="@+id/et_remark"
                         android:layout_width="0dp"
-                        android:layout_height="40dp"
+                        android:layout_height="44dp"
                         android:layout_marginEnd="8dp"
-                        android:layout_weight="0.7"
+                        android:layout_weight="0.65"
+                        android:background="@drawable/bg_input_box"
                         android:hint="备注(可选)"
                         android:inputType="text"
                         android:paddingStart="10dp"
                         android:paddingEnd="10dp"
                         android:singleLine="true"
-                        android:textColor="#111827"
-                        android:textColorHint="#9CA3AF"
-                        android:textSize="12sp" />
+                        android:textColor="@color/text_primary"
+                        android:textColorHint="@color/text_secondary"
+                        android:textSize="13sp" />
 
                     <com.google.android.material.button.MaterialButton
                         android:id="@+id/btn_add_rule"
                         android:layout_width="wrap_content"
-                        android:layout_height="40dp"
+                        android:layout_height="44dp"
                         android:insetTop="0dp"
                         android:insetBottom="0dp"
                         android:minWidth="68dp"
                         android:paddingStart="14dp"
                         android:paddingEnd="14dp"
                         android:text="添加"
-                        android:textColor="#FFFFFF"
-                        android:textSize="13sp"
-                        app:backgroundTint="#3B6FA0"
+                        android:textColor="@color/text_on_accent"
+                        android:textSize="13.5sp"
+                        android:textStyle="bold"
+                        app:backgroundTint="@color/accent_button_bg"
                         app:cornerRadius="12dp" />
                 </LinearLayout>
             </LinearLayout>
@@ -276,7 +285,7 @@
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
+            android:layout_marginTop="14dp"
             android:layout_marginBottom="6dp"
             android:gravity="center_vertical"
             android:orientation="horizontal"
@@ -289,28 +298,24 @@
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
                 android:text="已配置规则 (0)"
-                android:textColor="#1F2937"
+                android:textColor="@color/text_primary"
                 android:textSize="14sp"
                 android:textStyle="bold" />
 
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="优先级: BSSID &gt; SSID &gt; 蜂窝"
-                android:textColor="#6B7280"
-                android:textSize="11sp" />
+                android:text="优先级: BSSID › SSID › 蜂窝"
+                android:textColor="@color/text_secondary"
+                android:textSize="12sp" />
         </LinearLayout>
 
         <!-- 卡片 3：规则列表 -->
         <com.google.android.material.card.MaterialCardView
+            style="@style/AppleGroupedCard"
             android:layout_width="match_parent"
             android:layout_height="0dp"
-            android:layout_weight="1"
-            app:cardBackgroundColor="#FFFFFF"
-            app:cardCornerRadius="16dp"
-            app:cardElevation="0dp"
-            app:strokeColor="#E5E7EB"
-            app:strokeWidth="1dp">
+            android:layout_weight="1">
 
             <androidx.recyclerview.widget.RecyclerView
                 android:id="@+id/rv_rules"
@@ -318,16 +323,7 @@
                 android:layout_height="match_parent"
                 android:clipToPadding="false"
                 android:paddingTop="4dp"
-                android:paddingBottom="4dp" />
+                android:paddingBottom="10dp" />
         </com.google.android.material.card.MaterialCardView>
-
-        <TextView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:gravity="center"
-            android:text="点击规则可回填修改 · 保存后 0.5 秒自动热生效"
-            android:textColor="#9CA3AF"
-            android:textSize="11sp" />
     </LinearLayout>
 </LinearLayout>

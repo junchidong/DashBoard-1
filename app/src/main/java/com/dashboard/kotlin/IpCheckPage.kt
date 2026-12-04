@@ -5,12 +5,19 @@ import android.util.Log
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
-import androidx.core.content.res.ResourcesCompat
+import android.widget.ImageView
+import android.widget.TextView
+import androidx.core.content.ContextCompat
 import androidx.fragment.app.Fragment
 import androidx.lifecycle.lifecycleScope
 import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
 import com.dashboard.kotlin.databinding.FragmentIpCheckPageBinding
-import kotlinx.coroutines.*
+import kotlinx.coroutines.DelicateCoroutinesApi
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.supervisorScope
+import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
@@ -24,7 +31,8 @@ class IpCheckPage : Fragment(), SwipeRefreshLayout.OnRefreshListener {
     private var checkJob: Job? = null
 
     override fun onCreateView(
-        inflater: LayoutInflater, container: ViewGroup?,
+        inflater: LayoutInflater,
+        container: ViewGroup?,
         savedInstanceState: Bundle?
     ): View {
         _binding = FragmentIpCheckPageBinding.inflate(inflater, container, false)
@@ -34,6 +42,7 @@ class IpCheckPage : Fragment(), SwipeRefreshLayout.OnRefreshListener {
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
         binding.swipeView.setOnRefreshListener(this)
+        resetPendingIndicators()
         startCheck()
         Log.d("ViewCreated", "ipCheckPageViewCreated")
     }
@@ -65,15 +74,49 @@ class IpCheckPage : Fragment(), SwipeRefreshLayout.OnRefreshListener {
         }.getOrDefault("无法访问")
     }
 
-    private fun updateWebsiteResult(
-        result: String,
-        applyText: (FragmentIpCheckPageBinding, String, Int) -> Unit
+    /**
+     * 按原版图 1 居中样式渲染网站连通性结果：成功仅显示高对比等宽延迟，异常附带警告三角图标。
+     */
+    private fun applyLatencyStatus(
+        iconView: ImageView,
+        textView: TextView,
+        result: String
     ) {
-        val b = _binding ?: return
-        if (!isAdded) return
-        val colorRes = if (result == "无法访问") R.color.orange else R.color.green
-        val color = ResourcesCompat.getColor(resources, colorRes, context?.theme)
-        applyText(b, result, color)
+        val ctx = context ?: return
+        val ok = result != "无法访问"
+        textView.text = result
+        if (ok) {
+            iconView.visibility = View.GONE
+            textView.setTextColor(ContextCompat.getColor(ctx, R.color.signal_active_text))
+        } else {
+            iconView.setImageResource(R.drawable.ic_warning_triangle)
+            iconView.visibility = View.VISIBLE
+            textView.setTextColor(ContextCompat.getColor(ctx, R.color.signal_danger_text))
+        }
+    }
+
+    private fun resetPendingIndicators() {
+        val ctx = context ?: return
+        val pendingColor = ContextCompat.getColor(ctx, R.color.text_secondary)
+
+        binding.layoutIp.run {
+            sukkaApiResult.text = "检测中…"
+            ipipNetResult.text = "检测中…"
+            ipSbResult.text = "检测中…"
+            sukkaApiGlobalResult.text = "检测中…"
+        }
+        binding.layoutWeb.run {
+            listOf(
+                baiduIcon to baiduCheck,
+                neteaseIcon to neteaseMusicCheck,
+                githubIcon to githubCheck,
+                youtubeIcon to youtubeCheck
+            ).forEach { (iv, tv) ->
+                iv.visibility = View.GONE
+                tv.text = "检测中…"
+                tv.setTextColor(pendingColor)
+            }
+        }
     }
 
     private fun startCheck() {
@@ -87,13 +130,16 @@ class IpCheckPage : Fragment(), SwipeRefreshLayout.OnRefreshListener {
                     val tempStr = runCatching {
                         val rootObj = JSONObject(fetchText("https://nodes-api.speedtest.cn/ip"))
                         val dataObj = rootObj.getJSONObject("data")
-                        "${dataObj.optString("ip")}\n" +
-                            "${dataObj.optString("country")} " +
-                            "${dataObj.optString("province")} " +
-                            "${dataObj.optString("city")} " +
-                            "${dataObj.optString("distinct")} " +
+                        val ip = dataObj.optString("ip")
+                        val region = listOf(
+                            dataObj.optString("country"),
+                            dataObj.optString("province"),
+                            dataObj.optString("city"),
+                            dataObj.optString("distinct"),
                             dataObj.optString("isp")
-                    }.getOrDefault("error")
+                        ).filter { it.isNotBlank() }.joinToString(" ")
+                        if (region.isNotEmpty()) "$ip\n$region" else ip
+                    }.getOrDefault("查询失败")
 
                     withContext(Dispatchers.Main) {
                         _binding?.layoutIp?.sukkaApiResult?.text = tempStr
@@ -107,8 +153,8 @@ class IpCheckPage : Fragment(), SwipeRefreshLayout.OnRefreshListener {
                             .replace("当前 IP：", "")
                             .replace("来自于：", "\n")
                             .trim()
-                            .ifEmpty { "error" }
-                    }.getOrDefault("error")
+                            .ifEmpty { "查询失败" }
+                    }.getOrDefault("查询失败")
 
                     withContext(Dispatchers.Main) {
                         _binding?.layoutIp?.ipipNetResult?.text = tempStr
@@ -119,16 +165,20 @@ class IpCheckPage : Fragment(), SwipeRefreshLayout.OnRefreshListener {
                 launch {
                     val tempStr = runCatching {
                         val ipsbObj = JSONObject(fetchText("https://api.ip.sb/geoip"))
-                        "${ipsbObj.optString("ip")}\n" +
-                            "${ipsbObj.optString("country_code")} ${ipsbObj.optString("organization")}"
-                    }.getOrDefault("error")
+                        val ip = ipsbObj.optString("ip")
+                        val region = listOf(
+                            ipsbObj.optString("country_code"),
+                            ipsbObj.optString("organization")
+                        ).filter { it.isNotBlank() }.joinToString(" ")
+                        if (region.isNotEmpty()) "$ip\n$region" else ip
+                    }.getOrDefault("查询失败")
 
                     withContext(Dispatchers.Main) {
                         _binding?.layoutIp?.ipSbResult?.text = tempStr
                     }
                 }
 
-                // 4. Sukka API + ipinfo.io (国外，已去掉国家码)
+                // 4. Sukka API + ipinfo.io (国外)
                 launch {
                     val tempStr = runCatching {
                         val trace = fetchText("https://ip.skk.moe/cdn-cgi/trace")
@@ -155,7 +205,7 @@ class IpCheckPage : Fragment(), SwipeRefreshLayout.OnRefreshListener {
                         }.onFailure {
                             Log.e("TAG", "startCheck: $it")
                         }.getOrDefault(ipSkkRip)
-                    }.getOrDefault("error")
+                    }.getOrDefault("查询失败")
 
                     withContext(Dispatchers.Main) {
                         _binding?.layoutIp?.sukkaApiGlobalResult?.text = tempStr
@@ -164,42 +214,38 @@ class IpCheckPage : Fragment(), SwipeRefreshLayout.OnRefreshListener {
 
                 // 网站访问检测
                 launch {
-                    val tempStr = checkWebsiteLatency("https://baidu.com/")
+                    val res = checkWebsiteLatency("https://baidu.com/")
                     withContext(Dispatchers.Main) {
-                        updateWebsiteResult(tempStr) { b, text, color ->
-                            b.layoutWeb.baiduCheck.text = text
-                            b.layoutWeb.baiduCheck.setTextColor(color)
-                        }
+                        val b = _binding ?: return@withContext
+                        if (!isAdded) return@withContext
+                        applyLatencyStatus(b.layoutWeb.baiduIcon, b.layoutWeb.baiduCheck, res)
                     }
                 }
 
                 launch {
-                    val tempStr = checkWebsiteLatency("https://music.163.com/")
+                    val res = checkWebsiteLatency("https://music.163.com/")
                     withContext(Dispatchers.Main) {
-                        updateWebsiteResult(tempStr) { b, text, color ->
-                            b.layoutWeb.neteaseMusicCheck.text = text
-                            b.layoutWeb.neteaseMusicCheck.setTextColor(color)
-                        }
+                        val b = _binding ?: return@withContext
+                        if (!isAdded) return@withContext
+                        applyLatencyStatus(b.layoutWeb.neteaseIcon, b.layoutWeb.neteaseMusicCheck, res)
                     }
                 }
 
                 launch {
-                    val tempStr = checkWebsiteLatency("https://github.com/")
+                    val res = checkWebsiteLatency("https://github.com/")
                     withContext(Dispatchers.Main) {
-                        updateWebsiteResult(tempStr) { b, text, color ->
-                            b.layoutWeb.githubCheck.text = text
-                            b.layoutWeb.githubCheck.setTextColor(color)
-                        }
+                        val b = _binding ?: return@withContext
+                        if (!isAdded) return@withContext
+                        applyLatencyStatus(b.layoutWeb.githubIcon, b.layoutWeb.githubCheck, res)
                     }
                 }
 
                 launch {
-                    val tempStr = checkWebsiteLatency("https://www.youtube.com/")
+                    val res = checkWebsiteLatency("https://www.youtube.com/")
                     withContext(Dispatchers.Main) {
-                        updateWebsiteResult(tempStr) { b, text, color ->
-                            b.layoutWeb.youtubeCheck.text = text
-                            b.layoutWeb.youtubeCheck.setTextColor(color)
-                        }
+                        val b = _binding ?: return@withContext
+                        if (!isAdded) return@withContext
+                        applyLatencyStatus(b.layoutWeb.youtubeIcon, b.layoutWeb.youtubeCheck, res)
                     }
                 }
             }
@@ -219,14 +265,7 @@ class IpCheckPage : Fragment(), SwipeRefreshLayout.OnRefreshListener {
     }
 
     override fun onRefresh() {
-        binding.layoutIp.sukkaApiResult.text = ""
-        binding.layoutIp.ipipNetResult.text = ""
-        binding.layoutIp.ipSbResult.text = ""
-        binding.layoutIp.sukkaApiGlobalResult.text = ""
-        binding.layoutWeb.baiduCheck.text = ""
-        binding.layoutWeb.neteaseMusicCheck.text = ""
-        binding.layoutWeb.githubCheck.text = ""
-        binding.layoutWeb.youtubeCheck.text = ""
+        resetPendingIndicators()
         startCheck()
     }
 }

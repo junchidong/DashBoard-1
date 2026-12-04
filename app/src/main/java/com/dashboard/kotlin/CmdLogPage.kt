@@ -9,6 +9,7 @@ import android.text.style.StyleSpan
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import androidx.core.content.ContextCompat
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.dashboard.kotlin.MApplication.Companion.KV
@@ -30,6 +31,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
+import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
@@ -40,12 +42,13 @@ class CmdLogController(
     private val scope: CoroutineScope,
     private val pagerIdleFlow: StateFlow<Boolean>
 ) {
-    private val binding = FragmentLogBinding.inflate(LayoutInflater.from(parent.context), parent, false)
+    private val ctx: Context = parent.context
+    private val appCtx: Context = ctx.applicationContext
+    private val binding = FragmentLogBinding.inflate(LayoutInflater.from(ctx), parent, false)
     val rootView: View get() = binding.root
 
-    private val appCtx: Context = parent.context.applicationContext
     private val logAdapter = DirectLogAdapter()
-    private val logLayoutManager = LinearLayoutManager(parent.context).apply {
+    private val logLayoutManager = LinearLayoutManager(ctx).apply {
         isItemPrefetchEnabled = true
         initialPrefetchItemCount = 8
     }
@@ -55,8 +58,14 @@ class CmdLogController(
     private var lastClashV: String = ""
     private var lastLogLines: List<String> = emptyList()
     private var lastRenderedLabelVer: Int = -1
+    private var lastNightFlag: Boolean = UiKit.isDarkMode(ctx)
+    private var palette: LogPalette = resolvePalette(ctx)
     private val lineFormatCache = HashMap<String, CharSequence>(256)
 
+    @Volatile
+    private var filterQuery: String = ""
+    @Volatile
+    private var autoFollowPref = true
     @Volatile
     private var autoStickBottom = true
     private var userDragging = false
@@ -75,7 +84,7 @@ class CmdLogController(
                     when (newState) {
                         RecyclerView.SCROLL_STATE_DRAGGING -> userDragging = true
                         RecyclerView.SCROLL_STATE_IDLE -> {
-                            if (!recyclerView.canScrollVertically(1)) {
+                            if (autoFollowPref && !recyclerView.canScrollVertically(1)) {
                                 autoStickBottom = true
                             }
                             userDragging = false
@@ -85,7 +94,7 @@ class CmdLogController(
 
                 override fun onScrolled(recyclerView: RecyclerView, dx: Int, dy: Int) {
                     if (userDragging && dy != 0) {
-                        autoStickBottom = !recyclerView.canScrollVertically(1)
+                        autoStickBottom = autoFollowPref && !recyclerView.canScrollVertically(1)
                     }
                 }
             })
@@ -94,6 +103,48 @@ class CmdLogController(
 
     fun setPageActive(active: Boolean) {
         isPageActiveFlow.value = active
+    }
+
+    fun setAutoFollow(enabled: Boolean) {
+        autoFollowPref = enabled
+        autoStickBottom = enabled
+        if (enabled && logAdapter.itemCount > 0) {
+            logLayoutManager.scrollToPositionWithOffset(logAdapter.itemCount - 1, 0)
+        }
+    }
+
+    fun setFilterQuery(query: String) {
+        val next = query.trim()
+        if (filterQuery == next) return
+        filterQuery = next
+        rerenderCachedLines()
+    }
+
+    fun refreshThemeColors() {
+        val curNight = UiKit.isDarkMode(ctx)
+        if (curNight != lastNightFlag) {
+            lastNightFlag = curNight
+            palette = resolvePalette(ctx)
+            lineFormatCache.clear()
+            rerenderCachedLines()
+        }
+    }
+
+    private fun rerenderCachedLines() {
+        if (destroyed) return
+        scope.launch(Dispatchers.Default) {
+            val curLabelVer = labelCacheVersion.get()
+            val pal = palette
+            val q = filterQuery
+            val items = buildLogItems(lastClashV, lastLogLines, curLabelVer, pal, q)
+            withContext(Dispatchers.Main) {
+                if (destroyed) return@withContext
+                logAdapter.replaceAll(items)
+                if (autoStickBottom && items.isNotEmpty()) {
+                    logLayoutManager.scrollToPositionWithOffset(items.lastIndex, 0)
+                }
+            }
+        }
     }
 
     fun onHostStart() {
@@ -122,7 +173,6 @@ class CmdLogController(
 
     private fun startPolling() {
         readLogJob = scope.launch(Dispatchers.IO) {
-            // 非当前页稍微错峰预加载，确保首次滑入第 2 页零白屏且不抢首帧
             if (!isPageActiveFlow.value) {
                 delay(180L)
             }
@@ -138,7 +188,6 @@ class CmdLogController(
             fetchAndRenderOnce(corePath, logPath, forceInitial = true)
 
             while (isActive && !destroyed) {
-                // 不在当前页且无命令执行时休眠，不占用 Root 管道与 CPU
                 if (!isPageActiveFlow.value && !ClashStatus.isCmdRunning) {
                     isPageActiveFlow.first { it }
                     if (!isActive || destroyed) break
@@ -212,18 +261,19 @@ class CmdLogController(
             return
         }
 
+        val pal = palette
+        val q = filterQuery
         val items = withContext(Dispatchers.Default) {
-            buildLogItems(fetchedV, fetchedLines, curLabelVer)
+            buildLogItems(fetchedV, fetchedLines, curLabelVer, pal, q)
         }
 
-        // 若切回主线程瞬间用户正好按下屏幕，则等待滑动静止后再写入
         while (!destroyed) {
             awaitPagerIdle()
             val committed = withContext(Dispatchers.Main) {
                 if (destroyed) return@withContext true
                 if (!pagerIdleFlow.value) return@withContext false
                 val firstRender = logAdapter.itemCount == 0
-                val stickBottom = firstRender || autoStickBottom
+                val stickBottom = (firstRender && autoFollowPref) || (autoFollowPref && autoStickBottom)
                 logAdapter.applyTailOrReplace(items)
                 if (stickBottom && items.isNotEmpty()) {
                     logLayoutManager.scrollToPositionWithOffset(items.lastIndex, 0)
@@ -242,14 +292,17 @@ class CmdLogController(
     private fun buildLogItems(
         clashV: String,
         rawLines: List<String>,
-        labelVer: Int
+        labelVer: Int,
+        pal: LogPalette,
+        query: String
     ): List<LogLineItem> {
         if (lastRenderedLabelVer != labelVer) {
             lineFormatCache.clear()
         }
+        val qLower = query.lowercase(Locale.ROOT)
         val items = ArrayList<LogLineItem>(rawLines.size + 4)
         var headerId = -1L
-        if (clashV.isNotEmpty()) {
+        if (clashV.isNotEmpty() && qLower.isEmpty()) {
             clashV.split('\n').forEach { hLine ->
                 val clean = hLine.trimEnd('\r')
                 if (clean.isNotBlank()) {
@@ -262,7 +315,15 @@ class CmdLogController(
             val clean = rawLine.trimEnd('\r')
             if (clean.isBlank()) continue
             val formatted = lineFormatCache.getOrPut(clean) {
-                formatLineToSpannable(clean)
+                formatLineToSpannable(clean, pal)
+            }
+            if (qLower.isNotEmpty()) {
+                val matchRaw = clean.lowercase(Locale.ROOT).contains(qLower)
+                val matchDisplay = formatted.toString().lowercase(Locale.ROOT).contains(qLower)
+                if (!matchRaw && !matchDisplay) {
+                    idx++
+                    continue
+                }
             }
             items.add(LogLineItem(id = idx++, raw = clean, formatted = formatted, version = labelVer))
         }
@@ -270,6 +331,27 @@ class CmdLogController(
             lineFormatCache.clear()
         }
         return items
+    }
+
+    private data class LogPalette(
+        val time: Int,
+        val info: Int,
+        val warn: Int,
+        val err: Int,
+        val debug: Int,
+        val actProxy: Int,
+        val actReject: Int,
+        val actRemove: Int,
+        val actDirect: Int,
+        val label: Int,
+        val cloneTag: Int
+    ) {
+        fun colorForLevel(lvl: String): Int = when (lvl) {
+            "war", "warn" -> warn
+            "err", "error" -> err
+            "debug" -> debug
+            else -> info
+        }
     }
 
     companion object {
@@ -280,18 +362,6 @@ class CmdLogController(
         private val pmSyncStarted = AtomicBoolean(false)
         private val labelCacheVersion = AtomicInteger(0)
 
-        private const val COLOR_TIME = 0xFFFB923C.toInt()
-        private const val COLOR_INFO = 0xFF58C3F2.toInt()
-        private const val COLOR_WARN = 0xFFCC5ABB.toInt()
-        private const val COLOR_ERR = 0xFFC11C1C.toInt()
-        private const val COLOR_DEBUG = 0xFF389D3D.toInt()
-        private const val COLOR_ACT_PROXY = 0xFF2B5B84.toInt()
-        private const val COLOR_ACT_REJECT = 0xFFDC2626.toInt()
-        private const val COLOR_ACT_REMOVE = 0xFF6B7280.toInt()
-        private const val COLOR_ACT_DIRECT = 0xFF10B981.toInt()
-        private const val COLOR_LABEL = 0xFF111827.toInt()
-        private const val COLOR_CLONE = 0xFF3B6FA0.toInt()
-
         private val reLog = Regex("(\\[.+?])(.{3,5}): (.+)")
         private val rePkgToken = Regex(
             "(?<![A-Za-z0-9_./-])(?:(\\d+)>)?([a-zA-Z][a-zA-Z0-9_]*(?:\\.[a-zA-Z0-9_]+)+)(?:\\[(分身\\d*|双开)\\]|\\((双开|分身\\d*)\\))?"
@@ -301,13 +371,18 @@ class CmdLogController(
         )
         private val reTrailingDots = Regex("[.。]+$")
 
-        private val levelToColor = mapOf(
-            "info" to COLOR_INFO,
-            "war" to COLOR_WARN,
-            "warn" to COLOR_WARN,
-            "err" to COLOR_ERR,
-            "error" to COLOR_ERR,
-            "debug" to COLOR_DEBUG,
+        private fun resolvePalette(context: Context): LogPalette = LogPalette(
+            time = ContextCompat.getColor(context, R.color.log_time),
+            info = ContextCompat.getColor(context, R.color.log_info),
+            warn = ContextCompat.getColor(context, R.color.log_warn),
+            err = ContextCompat.getColor(context, R.color.log_error),
+            debug = ContextCompat.getColor(context, R.color.log_debug),
+            actProxy = ContextCompat.getColor(context, R.color.accent_soft_text),
+            actReject = ContextCompat.getColor(context, R.color.signal_danger_text),
+            actRemove = ContextCompat.getColor(context, R.color.text_secondary),
+            actDirect = ContextCompat.getColor(context, R.color.signal_active_text),
+            label = ContextCompat.getColor(context, R.color.text_primary),
+            cloneTag = ContextCompat.getColor(context, R.color.accent_primary)
         )
 
         private fun ensureCachedLabelsLoaded() {
@@ -391,11 +466,11 @@ class CmdLogController(
             }
         }
 
-        private fun actionPrefixColor(action: String): Int = when (action) {
-            "已代理", "走代理", "代理" -> COLOR_ACT_PROXY
-            "已禁止联网", "禁止联网", "已断网", "断网", "已阻断", "阻断", "已拦截", "拦截", "已拒绝", "拒绝" -> COLOR_ACT_REJECT
-            "已移除", "移除" -> COLOR_ACT_REMOVE
-            else -> COLOR_ACT_DIRECT
+        private fun actionPrefixColor(action: String, pal: LogPalette): Int = when (action) {
+            "已代理", "走代理", "代理" -> pal.actProxy
+            "已禁止联网", "禁止联网", "已断网", "断网", "已阻断", "阻断", "已拦截", "拦截", "已拒绝", "拒绝" -> pal.actReject
+            "已移除", "移除" -> pal.actRemove
+            else -> pal.actDirect
         }
 
         private fun SpannableStringBuilder.appendColored(text: String, color: Int, bold: Boolean = false) {
@@ -408,7 +483,7 @@ class CmdLogController(
             }
         }
 
-        private fun appendRuleStatusSpan(sb: SpannableStringBuilder, msg: String): Boolean {
+        private fun appendRuleStatusSpan(sb: SpannableStringBuilder, msg: String, pal: LogPalette): Boolean {
             val m = reRuleStatusLine.matchEntire(msg) ?: return false
             val userId = m.groupValues[1]
             val pkg = m.groupValues[2]
@@ -432,17 +507,17 @@ class CmdLogController(
             } else {
                 action
             }
-            val actColor = actionPrefixColor(displayAction)
+            val actColor = actionPrefixColor(displayAction, pal)
 
-            sb.appendColored("$displayAction - ", actColor)
-            sb.appendColored(label, COLOR_LABEL)
+            sb.appendColored("$displayAction - ", actColor, bold = true)
+            sb.appendColored(label, pal.label)
             if (cloneTag.isNotEmpty()) {
                 sb.append(" ")
-                sb.appendColored("[$cloneTag]", COLOR_CLONE)
+                sb.appendColored("[$cloneTag]", pal.cloneTag)
             }
             if (rawBlockTag.isNotEmpty() && !displayAction.contains(rawBlockTag)) {
                 sb.append(" ")
-                sb.appendColored("[$rawBlockTag]", COLOR_ACT_REJECT)
+                sb.appendColored("[$rawBlockTag]", pal.actReject)
             }
             return true
         }
@@ -450,17 +525,17 @@ class CmdLogController(
         private fun stripTrailingDots(text: String): String =
             text.trimEnd().replace(reTrailingDots, "")
 
-        private fun formatLineToSpannable(line: String): CharSequence {
+        private fun formatLineToSpannable(line: String, pal: LogPalette): CharSequence {
             val rl = reLog.find(line)
                 ?: return stripTrailingDots(replacePackagesWithAppLabels(line))
 
             val g = rl.groupValues
-            val color = levelToColor[g[2]] ?: COLOR_INFO
+            val color = pal.colorForLevel(g[2])
             val sb = SpannableStringBuilder()
-            sb.appendColored(g[1], COLOR_TIME)
+            sb.appendColored(g[1], pal.time)
             sb.appendColored(g[2], color, bold = true)
             sb.append(" ")
-            if (!appendRuleStatusSpan(sb, g[3])) {
+            if (!appendRuleStatusSpan(sb, g[3], pal)) {
                 sb.append(stripTrailingDots(replacePackagesWithAppLabels(g[3])))
             }
             return sb

@@ -4,6 +4,11 @@
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:breakStrategy="simple"
+    android:fontFamily="monospace"
+    android:fontFeatureSettings="tnum"
     android:hyphenationFrequency="none"
-    android:textAppearance="?attr/textAppearanceHeadline6"
-    android:textSize="15sp" />
+    android:lineSpacingExtra="2dp"
+    android:paddingTop="3dp"
+    android:paddingBottom="3dp"
+    android:textColor="@color/text_primary"
+    android:textSize="13sp" />

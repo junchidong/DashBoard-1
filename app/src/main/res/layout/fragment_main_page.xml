@@ -1,17 +1,26 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
-    xmlns:tools="http://schemas.android.com/tools" android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical" tools:context=".MainPage">
+    xmlns:tools="http://schemas.android.com/tools"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@color/bg_canvas"
+    android:orientation="vertical"
+    tools:context=".MainPage">
 
-    <androidx.appcompat.widget.LinearLayoutCompat android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginBottom="10dp" android:orientation="vertical">
+    <androidx.appcompat.widget.LinearLayoutCompat
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginBottom="10dp"
+        android:orientation="vertical">
 
         <androidx.appcompat.widget.Toolbar
             android:id="@+id/mToolbar"
             android:layout_width="match_parent"
             android:layout_height="?attr/actionBarSize"
-            android:theme="@style/ThemeOverlay.AppCompat.ActionBar"
+            android:theme="@style/DashToolbarTheme"
             app:menu="@menu/main_menu"
-            app:popupTheme="@style/ThemeOverlay.AppCompat.Light">
+            app:popupTheme="@style/DashToolbarPopupTheme">
 
             <LinearLayout
                 android:id="@+id/layout_toolbar_title"
@@ -24,9 +33,10 @@
                 android:foreground="@null"
                 android:gravity="center_vertical"
                 android:longClickable="true"
+                android:minHeight="48dp"
                 android:orientation="horizontal"
                 android:paddingTop="4dp"
-                android:paddingEnd="6dp"
+                android:paddingEnd="8dp"
                 android:paddingBottom="4dp">
 
                 <TextView
@@ -38,7 +48,9 @@
                     android:maxLines="1"
                     android:singleLine="true"
                     android:text="@string/app_name"
-                    android:textAppearance="@style/TextAppearance.AppCompat.Widget.ActionBar.Title" />
+                    android:textColor="@color/text_primary"
+                    android:textSize="20sp"
+                    android:textStyle="bold" />
 
                 <TextView
                     android:id="@+id/tv_tun_badge"
@@ -48,24 +60,32 @@
                     android:layout_marginStart="8dp"
                     android:gravity="center"
                     android:includeFontPadding="false"
-                    android:paddingStart="8dp"
-                    android:paddingTop="2dp"
-                    android:paddingEnd="8dp"
-                    android:paddingBottom="2dp"
+                    android:paddingStart="9dp"
+                    android:paddingTop="3dp"
+                    android:paddingEnd="9dp"
+                    android:paddingBottom="3dp"
                     android:text="TUN"
-                    android:textColor="#3B6FA0"
-                    android:textSize="10.5sp"
+                    android:textColor="@color/accent_soft_text"
+                    android:textSize="11sp"
                     android:textStyle="bold"
                     android:visibility="gone"
                     tools:visibility="visible" />
             </LinearLayout>
         </androidx.appcompat.widget.Toolbar>
 
-        <include android:id="@+id/layout_buttons" layout="@layout/fragment_main_page_buttons"/>
+        <include
+            android:id="@+id/layout_buttons"
+            layout="@layout/fragment_main_page_buttons" />
 
     </androidx.appcompat.widget.LinearLayoutCompat>
 
-
-    <include android:id="@+id/layout_pages" layout="@layout/fragment_main_pages" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:layout_marginTop="10dp" android:layout_marginBottom="10dp" />
+    <include
+        android:id="@+id/layout_pages"
+        layout="@layout/fragment_main_pages"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_marginTop="10dp"
+        android:layout_marginBottom="10dp"
+        android:layout_weight="1" />
 
 </LinearLayout>

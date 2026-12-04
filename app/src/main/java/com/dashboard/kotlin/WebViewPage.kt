@@ -32,12 +32,14 @@ import com.dashboard.kotlin.clashhelper.ClashStatus
 import com.dashboard.kotlin.clashhelper.WebUI
 import com.dashboard.kotlin.clashhelper.WebUiUrlHelper
 import com.dashboard.kotlin.databinding.FragmentWebviewPageBinding
+import kotlinx.coroutines.DelicateCoroutinesApi
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.ByteArrayInputStream
 import java.util.concurrent.atomic.AtomicBoolean
 
+@OptIn(DelicateCoroutinesApi::class)
 class WebViewPage : Fragment() {
     private var uploadMessage: ValueCallback<Array<Uri>>? = null
 
@@ -81,6 +83,7 @@ class WebViewPage : Fragment() {
     @SuppressLint("SetJavaScriptEnabled")
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
+
         val targetUrl = arguments?.getString("URL")
         val apiBase = arguments?.getString(EXTRA_API_BASE).orEmpty()
         val apiSecret = arguments?.getString(EXTRA_API_SECRET).orEmpty()

@@ -1,17 +1,48 @@
 <?xml version="1.0" encoding="utf-8"?>
 <androidx.appcompat.widget.LinearLayoutCompat xmlns:android="http://schemas.android.com/apk/res/android"
-    xmlns:tools="http://schemas.android.com/tools" style="@style/Default" android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical" android:scrollbars="none" tools:context=".IpCheckPage">
-    <androidx.swiperefreshlayout.widget.SwipeRefreshLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:id="@+id/swipeView">
-        <ScrollView android:layout_width="match_parent" android:layout_height="wrap_content">
+    xmlns:tools="http://schemas.android.com/tools"
+    style="@style/Default"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@color/bg_canvas"
+    android:orientation="vertical"
+    android:scrollbars="none"
+    tools:context=".IpCheckPage">
 
-            <androidx.appcompat.widget.LinearLayoutCompat style="@style/Default" android:orientation="vertical">
+    <androidx.swiperefreshlayout.widget.SwipeRefreshLayout
+        android:id="@+id/swipeView"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent">
 
-                <include android:id="@+id/layout_ip" layout="@layout/fragment_ip_check_page_ip"/>
+        <!-- fillViewport=true：标准竖屏自动按比例拉伸铺满整屏，小屏或横屏超出时平滑滚动 -->
+        <androidx.core.widget.NestedScrollView
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:clipToPadding="false"
+            android:fillViewport="true"
+            android:paddingBottom="8dp">
 
-                <include android:id="@+id/layout_web" layout="@layout/fragment_ip_cleck_page_web"/>
+            <androidx.appcompat.widget.LinearLayoutCompat
+                style="@style/Default"
+                android:layout_height="wrap_content"
+                android:orientation="vertical">
+
+                <include
+                    android:id="@+id/layout_ip"
+                    layout="@layout/fragment_ip_check_page_ip"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="4" />
+
+                <include
+                    android:id="@+id/layout_web"
+                    layout="@layout/fragment_ip_cleck_page_web"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="2" />
 
             </androidx.appcompat.widget.LinearLayoutCompat>
-        </ScrollView>
+        </androidx.core.widget.NestedScrollView>
     </androidx.swiperefreshlayout.widget.SwipeRefreshLayout>
 
 </androidx.appcompat.widget.LinearLayoutCompat>

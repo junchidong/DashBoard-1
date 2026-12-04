@@ -6,50 +6,70 @@
     android:layout_height="wrap_content"
     android:orientation="vertical"
     tools:context=".MainPage">
+
+    <!-- 状态主卡片：保持原版宽度（左右 18dp 留白）及原有纵深尺寸比例 -->
     <com.google.android.material.card.MaterialCardView
         android:id="@+id/clash_status"
         style="@style/DefaultCard"
-        android:layout_marginTop="18dp">
+        android:layout_marginTop="18dp"
+        app:cardBackgroundColor="@color/signal_idle_hero"
+        app:strokeWidth="0dp">
 
         <LinearLayout
             style="@style/Default"
             android:layout_gravity="center"
+            android:gravity="center_vertical"
             android:orientation="horizontal">
 
             <androidx.appcompat.widget.AppCompatImageView
                 android:id="@+id/clash_status_icon"
-                style="@style/DefaultCardImage" />
+                style="@style/DefaultCardImage"
+                android:layout_marginStart="20dp"
+                android:layout_marginEnd="16dp"
+                android:importantForAccessibility="no"
+                android:src="@drawable/ic_service_not_running" />
 
             <androidx.constraintlayout.widget.ConstraintLayout
-                style="@style/Default"
-                android:paddingVertical="30dp">
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:paddingVertical="30dp"
+                android:paddingEnd="16dp">
 
                 <TextView
                     android:id="@+id/clash_status_text"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:textColor="@android:color/white"
+                    android:includeFontPadding="false"
+                    android:lineSpacingMultiplier="1.15"
+                    android:text="@string/clash_disable"
+                    android:textColor="@color/text_on_hero"
                     android:textSize="21sp"
                     android:textStyle="bold"
-                    app:layout_constraintTop_toTopOf="parent"
                     app:layout_constraintBottom_toBottomOf="parent"
-                    app:layout_constraintStart_toStartOf="parent"/>
+                    app:layout_constraintStart_toStartOf="parent"
+                    app:layout_constraintTop_toTopOf="parent" />
 
                 <TextView
                     android:id="@+id/resources_status_text"
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
-                    android:textAppearance="?attr/textAppearanceBody2"
-                    android:textColor="@android:color/white"
+                    android:layout_marginStart="8dp"
+                    android:fontFeatureSettings="tnum"
+                    android:gravity="center_vertical|start"
+                    android:includeFontPadding="false"
+                    android:lineSpacingMultiplier="1.25"
                     android:lines="2"
                     android:maxLines="2"
-                    android:gravity="center_vertical|start"
+                    android:textColor="@color/text_on_hero_secondary"
+                    android:textSize="12sp"
                     android:visibility="invisible"
-                    android:layout_marginStart="5dp"
-                    app:layout_constraintTop_toTopOf="parent"
                     app:layout_constraintBottom_toBottomOf="parent"
+                    app:layout_constraintEnd_toEndOf="parent"
                     app:layout_constraintStart_toEndOf="@id/clash_status_text"
-                    app:layout_constraintEnd_toEndOf="parent" />
+                    app:layout_constraintTop_toTopOf="parent"
+                    tools:text="↑ 1.2MB/s  ↓ 14.8MB/s\nRES 42.3MB · CPU 1.8%"
+                    tools:visibility="visible" />
 
             </androidx.constraintlayout.widget.ConstraintLayout>
 
@@ -57,62 +77,147 @@
 
     </com.google.android.material.card.MaterialCardView>
 
+    <!-- 卡片 2：网页面板 -->
     <com.google.android.material.card.MaterialCardView
         android:id="@+id/menu_web_dashboard"
         style="@style/DefaultCard">
 
         <androidx.appcompat.widget.LinearLayoutCompat
             style="@style/Default"
-            android:layout_gravity="center"
-            android:orientation="horizontal">
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingStart="18dp"
+            android:paddingTop="15dp"
+            android:paddingEnd="16dp"
+            android:paddingBottom="15dp">
 
-            <androidx.appcompat.widget.AppCompatImageView
-                style="@style/DefaultCardImage"
-                android:src="@drawable/ic_apps" />
+            <FrameLayout
+                android:layout_width="38dp"
+                android:layout_height="38dp"
+                android:background="@drawable/bg_soft_icon_circle">
+
+                <androidx.appcompat.widget.AppCompatImageView
+                    android:layout_width="22dp"
+                    android:layout_height="22dp"
+                    android:layout_gravity="center"
+                    android:importantForAccessibility="no"
+                    android:src="@drawable/ic_apps" />
+            </FrameLayout>
 
             <TextView
                 style="@style/DefaultCardText"
-                android:text="@string/title_web_dashboard"
-                android:textAppearance="?attr/textAppearanceHeadline6" />
+                android:layout_width="0dp"
+                android:layout_marginStart="14dp"
+                android:layout_weight="1"
+                android:fontFamily="sans-serif-medium"
+                android:text="@string/title_web_dashboard" />
+
+            <TextView
+                android:id="@+id/tv_selected_webui"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginEnd="6dp"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:textColor="@color/text_secondary"
+                android:textSize="13sp"
+                tools:text="Zashboard" />
+
+            <androidx.appcompat.widget.AppCompatImageView
+                android:layout_width="18dp"
+                android:layout_height="18dp"
+                android:importantForAccessibility="no"
+                android:src="@drawable/ic_chevron_right" />
         </androidx.appcompat.widget.LinearLayoutCompat>
 
     </com.google.android.material.card.MaterialCardView>
 
+    <!-- 卡片 3：IP 检查（长按直达应用分流配置） -->
     <com.google.android.material.card.MaterialCardView
         android:id="@+id/menu_ip_check"
         style="@style/DefaultCard">
 
         <androidx.appcompat.widget.LinearLayoutCompat
             style="@style/Default"
-            android:layout_gravity="center"
-            android:orientation="horizontal">
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingStart="18dp"
+            android:paddingTop="15dp"
+            android:paddingEnd="16dp"
+            android:paddingBottom="15dp">
 
-            <androidx.appcompat.widget.AppCompatImageView
-                style="@style/DefaultCardImage"
-                android:src="@drawable/ic_detection" />
+            <FrameLayout
+                android:layout_width="38dp"
+                android:layout_height="38dp"
+                android:background="@drawable/bg_soft_icon_circle">
+
+                <androidx.appcompat.widget.AppCompatImageView
+                    android:layout_width="22dp"
+                    android:layout_height="22dp"
+                    android:layout_gravity="center"
+                    android:importantForAccessibility="no"
+                    android:src="@drawable/ic_detection" />
+            </FrameLayout>
 
             <TextView
                 style="@style/DefaultCardText"
-                android:text="@string/title_ip_check"
-                android:textAppearance="?attr/textAppearanceHeadline6" />
+                android:layout_width="0dp"
+                android:layout_marginStart="14dp"
+                android:layout_weight="1"
+                android:fontFamily="sans-serif-medium"
+                android:text="@string/title_ip_check" />
+
+            <androidx.appcompat.widget.AppCompatImageView
+                android:layout_width="18dp"
+                android:layout_height="18dp"
+                android:importantForAccessibility="no"
+                android:src="@drawable/ic_chevron_right" />
         </androidx.appcompat.widget.LinearLayoutCompat>
+
     </com.google.android.material.card.MaterialCardView>
+
+    <!-- 卡片 4：网络测速（长按直达 Wi-Fi 联动规则） -->
     <com.google.android.material.card.MaterialCardView
         android:id="@+id/menu_speed_test"
         style="@style/DefaultCard">
 
         <androidx.appcompat.widget.LinearLayoutCompat
             style="@style/Default"
-            android:layout_gravity="center"
-            android:orientation="horizontal">
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingStart="18dp"
+            android:paddingTop="15dp"
+            android:paddingEnd="16dp"
+            android:paddingBottom="15dp">
+
+            <FrameLayout
+                android:layout_width="38dp"
+                android:layout_height="38dp"
+                android:background="@drawable/bg_soft_icon_circle">
+
+                <androidx.appcompat.widget.AppCompatImageView
+                    android:layout_width="22dp"
+                    android:layout_height="22dp"
+                    android:layout_gravity="center"
+                    android:importantForAccessibility="no"
+                    android:src="@drawable/ic_speed" />
+            </FrameLayout>
+
+            <TextView
+                style="@style/DefaultCardText"
+                android:layout_width="0dp"
+                android:layout_marginStart="14dp"
+                android:layout_weight="1"
+                android:fontFamily="sans-serif-medium"
+                android:text="@string/title_speed_test" />
 
             <androidx.appcompat.widget.AppCompatImageView
-                style="@style/DefaultCardImage"
-                android:src="@drawable/ic_speed" />
-
-            <TextView style="@style/DefaultCardText"
-                android:text="@string/title_speed_test"
-                android:textAppearance="?attr/textAppearanceHeadline6" />
+                android:layout_width="18dp"
+                android:layout_height="18dp"
+                android:importantForAccessibility="no"
+                android:src="@drawable/ic_chevron_right" />
         </androidx.appcompat.widget.LinearLayoutCompat>
+
     </com.google.android.material.card.MaterialCardView>
+
 </androidx.appcompat.widget.LinearLayoutCompat>

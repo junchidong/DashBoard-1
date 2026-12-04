@@ -1,37 +1,266 @@
 <?xml version="1.0" encoding="utf-8"?>
-<androidx.appcompat.widget.LinearLayoutCompat android:orientation="vertical" android:layout_width="match_parent" android:layout_height="match_parent"
-  xmlns:android="http://schemas.android.com/apk/res/android" xmlns:app="http://schemas.android.com/apk/res-auto">
-    <TextView android:textAppearance="?textAppearanceHeadline6" android:textSize="25.0sp" android:textStyle="bold" android:gravity="center" android:layout_gravity="center" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8.0dp" android:text="IP 地址查询" />
-    <com.google.android.material.card.MaterialCardView app:cardElevation="0.0dp" app:strokeColor="#cccaca" app:strokeWidth="1.0dp" style="@style/DefaultCard">
-        <androidx.appcompat.widget.LinearLayoutCompat android:layout_gravity="center" android:orientation="vertical" style="@style/Default">
-            <TextView android:textAppearance="?textAppearanceHeadline6" android:gravity="center" android:layout_gravity="center" android:text="从国内查询 (SpeedTest)" style="@style/IpCheckDefaultCardText" />
-            <TextView android:textAppearance="?textAppearanceHeadline6" android:textSize="10.0sp" android:textColor="#bdbdbd" android:gravity="center" android:layout_gravity="center" android:text="数据来自 speedtest.cn" style="@style/IpCheckDefaultCardText" />
-            <View android:background="#cccaca" android:layout_width="match_parent" android:layout_height="1.0dp" android:layout_marginStart="20.0dp" android:layout_marginEnd="20.0dp" />
-            <TextView android:textAppearance="?textAppearanceHeadline6" android:textSize="10.0sp" android:gravity="center" android:layout_gravity="center" android:id="@+id/sukka_api_result" style="@style/IpCheckDefaultCardText" />
+<androidx.appcompat.widget.LinearLayoutCompat xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="vertical"
+    tools:context=".IpCheckPage">
+
+    <TextView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_gravity="center"
+        android:layout_marginTop="6dp"
+        android:layout_marginBottom="2dp"
+        android:gravity="center"
+        android:text="IP 地址查询"
+        android:textAppearance="?textAppearanceHeadline6"
+        android:textColor="@color/text_primary"
+        android:textSize="22sp"
+        android:textStyle="bold" />
+
+    <!-- 卡片 1：SpeedTest 国内 -->
+    <com.google.android.material.card.MaterialCardView
+        style="@style/AppleGroupedCard"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="18dp"
+        android:layout_marginTop="5dp"
+        android:layout_marginEnd="18dp"
+        android:layout_marginBottom="5dp"
+        android:layout_weight="1">
+
+        <androidx.appcompat.widget.LinearLayoutCompat
+            style="@style/Default"
+            android:layout_height="match_parent"
+            android:gravity="center"
+            android:orientation="vertical"
+            android:paddingTop="5dp"
+            android:paddingBottom="6dp">
+
+            <TextView
+                style="@style/IpCheckDefaultCardText"
+                android:layout_gravity="center"
+                android:gravity="center"
+                android:text="从国内查询 (SpeedTest)"
+                android:textAppearance="?textAppearanceHeadline6"
+                android:textColor="@color/text_primary"
+                android:textSize="17sp" />
+
+            <TextView
+                style="@style/IpCheckDefaultCardText"
+                android:layout_gravity="center"
+                android:gravity="center"
+                android:paddingBottom="4dp"
+                android:text="数据来自 speedtest.cn"
+                android:textColor="@color/text_secondary"
+                android:textSize="12sp" />
+
+            <View
+                android:layout_width="match_parent"
+                android:layout_height="0.8dp"
+                android:layout_marginStart="20dp"
+                android:layout_marginEnd="20dp"
+                android:background="@color/divider_hairline" />
+
+            <TextView
+                android:id="@+id/sukka_api_result"
+                style="@style/IpCheckDefaultCardText"
+                android:layout_gravity="center"
+                android:fontFeatureSettings="tnum"
+                android:gravity="center"
+                android:lineSpacingExtra="2dp"
+                android:paddingStart="12dp"
+                android:paddingTop="4dp"
+                android:paddingEnd="12dp"
+                android:text="检测中…"
+                android:textColor="@color/text_primary"
+                android:textSize="13.5sp"
+                android:textStyle="bold"
+                tools:text="182.33.141.228\n中国 山东 潍坊 奎文区 电信" />
         </androidx.appcompat.widget.LinearLayoutCompat>
     </com.google.android.material.card.MaterialCardView>
-    <com.google.android.material.card.MaterialCardView app:cardElevation="0.0dp" app:strokeColor="#cccaca" app:strokeWidth="1.0dp" style="@style/DefaultCard">
-        <androidx.appcompat.widget.LinearLayoutCompat android:layout_gravity="center" android:orientation="vertical" style="@style/Default">
-            <TextView android:textAppearance="?textAppearanceHeadline6" android:gravity="center" android:layout_gravity="center" android:text="从国内查询 (IPIP.net)" style="@style/IpCheckDefaultCardText" />
-            <TextView android:textAppearance="?textAppearanceHeadline6" android:textSize="10.0sp" android:textColor="#bdbdbd" android:gravity="center" android:layout_gravity="center" android:text="数据来自 IPIP.net" style="@style/IpCheckDefaultCardText" />
-            <View android:background="#cccaca" android:layout_width="match_parent" android:layout_height="1.0dp" android:layout_marginStart="20.0dp" android:layout_marginEnd="20.0dp" />
-            <TextView android:textAppearance="?textAppearanceHeadline6" android:textSize="10.0sp" android:gravity="center" android:layout_gravity="center" android:id="@+id/ipip_net_result" style="@style/IpCheckDefaultCardText" />
+
+    <!-- 卡片 2：IPIP.net 国内 -->
+    <com.google.android.material.card.MaterialCardView
+        style="@style/AppleGroupedCard"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="18dp"
+        android:layout_marginTop="5dp"
+        android:layout_marginEnd="18dp"
+        android:layout_marginBottom="5dp"
+        android:layout_weight="1">
+
+        <androidx.appcompat.widget.LinearLayoutCompat
+            style="@style/Default"
+            android:layout_height="match_parent"
+            android:gravity="center"
+            android:orientation="vertical"
+            android:paddingTop="5dp"
+            android:paddingBottom="6dp">
+
+            <TextView
+                style="@style/IpCheckDefaultCardText"
+                android:layout_gravity="center"
+                android:gravity="center"
+                android:text="从国内查询 (IPIP.net)"
+                android:textAppearance="?textAppearanceHeadline6"
+                android:textColor="@color/text_primary"
+                android:textSize="17sp" />
+
+            <TextView
+                style="@style/IpCheckDefaultCardText"
+                android:layout_gravity="center"
+                android:gravity="center"
+                android:paddingBottom="4dp"
+                android:text="数据来自 IPIP.net"
+                android:textColor="@color/text_secondary"
+                android:textSize="12sp" />
+
+            <View
+                android:layout_width="match_parent"
+                android:layout_height="0.8dp"
+                android:layout_marginStart="20dp"
+                android:layout_marginEnd="20dp"
+                android:background="@color/divider_hairline" />
+
+            <TextView
+                android:id="@+id/ipip_net_result"
+                style="@style/IpCheckDefaultCardText"
+                android:layout_gravity="center"
+                android:fontFeatureSettings="tnum"
+                android:gravity="center"
+                android:lineSpacingExtra="2dp"
+                android:paddingStart="12dp"
+                android:paddingTop="4dp"
+                android:paddingEnd="12dp"
+                android:text="检测中…"
+                android:textColor="@color/text_primary"
+                android:textSize="13.5sp"
+                android:textStyle="bold"
+                tools:text="182.33.141.228\n中国 山东 电信" />
         </androidx.appcompat.widget.LinearLayoutCompat>
     </com.google.android.material.card.MaterialCardView>
-    <com.google.android.material.card.MaterialCardView app:cardElevation="0.0dp" app:strokeColor="#cccaca" app:strokeWidth="1.0dp" style="@style/DefaultCard">
-        <androidx.appcompat.widget.LinearLayoutCompat android:layout_gravity="center" android:orientation="vertical" style="@style/Default">
-            <TextView android:textAppearance="?textAppearanceHeadline6" android:gravity="center" android:layout_gravity="center" android:text="从国外查询 (IP.SB)" style="@style/IpCheckDefaultCardText" />
-            <TextView android:textAppearance="?textAppearanceHeadline6" android:textSize="10.0sp" android:textColor="#bdbdbd" android:gravity="center" android:layout_gravity="center" android:text="数据来自 IP.SB" style="@style/IpCheckDefaultCardText" />
-            <View android:background="#cccaca" android:layout_width="match_parent" android:layout_height="1.0dp" android:layout_marginStart="20.0dp" android:layout_marginEnd="20.0dp" />
-            <TextView android:textAppearance="?textAppearanceHeadline6" android:textSize="10.0sp" android:gravity="center" android:layout_gravity="center" android:id="@+id/ip_sb_result" style="@style/IpCheckDefaultCardText" />
+
+    <!-- 卡片 3：IP.SB 国外 -->
+    <com.google.android.material.card.MaterialCardView
+        style="@style/AppleGroupedCard"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="18dp"
+        android:layout_marginTop="5dp"
+        android:layout_marginEnd="18dp"
+        android:layout_marginBottom="5dp"
+        android:layout_weight="1">
+
+        <androidx.appcompat.widget.LinearLayoutCompat
+            style="@style/Default"
+            android:layout_height="match_parent"
+            android:gravity="center"
+            android:orientation="vertical"
+            android:paddingTop="5dp"
+            android:paddingBottom="6dp">
+
+            <TextView
+                style="@style/IpCheckDefaultCardText"
+                android:layout_gravity="center"
+                android:gravity="center"
+                android:text="从国外查询 (IP.SB)"
+                android:textAppearance="?textAppearanceHeadline6"
+                android:textColor="@color/text_primary"
+                android:textSize="17sp" />
+
+            <TextView
+                style="@style/IpCheckDefaultCardText"
+                android:layout_gravity="center"
+                android:gravity="center"
+                android:paddingBottom="4dp"
+                android:text="数据来自 IP.SB"
+                android:textColor="@color/text_secondary"
+                android:textSize="12sp" />
+
+            <View
+                android:layout_width="match_parent"
+                android:layout_height="0.8dp"
+                android:layout_marginStart="20dp"
+                android:layout_marginEnd="20dp"
+                android:background="@color/divider_hairline" />
+
+            <TextView
+                android:id="@+id/ip_sb_result"
+                style="@style/IpCheckDefaultCardText"
+                android:layout_gravity="center"
+                android:fontFeatureSettings="tnum"
+                android:gravity="center"
+                android:lineSpacingExtra="2dp"
+                android:paddingStart="12dp"
+                android:paddingTop="4dp"
+                android:paddingEnd="12dp"
+                android:text="检测中…"
+                android:textColor="@color/text_primary"
+                android:textSize="13.5sp"
+                android:textStyle="bold"
+                tools:text="101.32.38.182\nHK Tencent cloud computing" />
         </androidx.appcompat.widget.LinearLayoutCompat>
     </com.google.android.material.card.MaterialCardView>
-    <com.google.android.material.card.MaterialCardView app:cardElevation="0.0dp" app:strokeColor="#cccaca" app:strokeWidth="1.0dp" style="@style/DefaultCard">
-        <androidx.appcompat.widget.LinearLayoutCompat android:layout_gravity="center" android:orientation="vertical" style="@style/Default">
-            <TextView android:textAppearance="?textAppearanceHeadline6" android:gravity="center" android:layout_gravity="center" android:text="从国外查询 (Sukka API)" style="@style/IpCheckDefaultCardText" />
-            <TextView android:textAppearance="?textAppearanceHeadline6" android:textSize="10.0sp" android:textColor="#bdbdbd" android:gravity="center" android:layout_gravity="center" android:text="数据来自 skk.moe + ipinfo.io" style="@style/IpCheckDefaultCardText" />
-            <View android:background="#cccaca" android:layout_width="match_parent" android:layout_height="1.0dp" android:layout_marginStart="20.0dp" android:layout_marginEnd="20.0dp" />
-            <TextView android:textAppearance="?textAppearanceHeadline6" android:textSize="10.0sp" android:gravity="center" android:layout_gravity="center" android:id="@+id/sukka_api_global_result" style="@style/IpCheckDefaultCardText" />
+
+    <!-- 卡片 4：Sukka API 国外 -->
+    <com.google.android.material.card.MaterialCardView
+        style="@style/AppleGroupedCard"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="18dp"
+        android:layout_marginTop="5dp"
+        android:layout_marginEnd="18dp"
+        android:layout_marginBottom="5dp"
+        android:layout_weight="1">
+
+        <androidx.appcompat.widget.LinearLayoutCompat
+            style="@style/Default"
+            android:layout_height="match_parent"
+            android:gravity="center"
+            android:orientation="vertical"
+            android:paddingTop="5dp"
+            android:paddingBottom="6dp">
+
+            <TextView
+                style="@style/IpCheckDefaultCardText"
+                android:layout_gravity="center"
+                android:gravity="center"
+                android:text="从国外查询 (Sukka API)"
+                android:textAppearance="?textAppearanceHeadline6"
+                android:textColor="@color/text_primary"
+                android:textSize="17sp" />
+
+            <TextView
+                style="@style/IpCheckDefaultCardText"
+                android:layout_gravity="center"
+                android:gravity="center"
+                android:paddingBottom="4dp"
+                android:text="数据来自 skk.moe + ipinfo.io"
+                android:textColor="@color/text_secondary"
+                android:textSize="12sp" />
+
+            <View
+                android:layout_width="match_parent"
+                android:layout_height="0.8dp"
+                android:layout_marginStart="20dp"
+                android:layout_marginEnd="20dp"
+                android:background="@color/divider_hairline" />
+
+            <TextView
+                android:id="@+id/sukka_api_global_result"
+                style="@style/IpCheckDefaultCardText"
+                android:layout_gravity="center"
+                android:fontFeatureSettings="tnum"
+                android:gravity="center"
+                android:lineSpacingExtra="2dp"
+                android:paddingStart="12dp"
+                android:paddingTop="4dp"
+                android:paddingEnd="12dp"
+                android:text="检测中…"
+                android:textColor="@color/text_primary"
+                android:textSize="13.5sp"
+                android:textStyle="bold"
+                tools:text="101.32.38.182\nHong Kong AS132203 Tencent Building" />
         </androidx.appcompat.widget.LinearLayoutCompat>
     </com.google.android.material.card.MaterialCardView>
+
 </androidx.appcompat.widget.LinearLayoutCompat>

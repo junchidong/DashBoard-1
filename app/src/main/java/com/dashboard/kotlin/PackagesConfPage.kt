@@ -1,11 +1,9 @@
 package com.dashboard.kotlin
 
-import android.app.AlertDialog
 import android.content.Context
 import android.content.pm.ApplicationInfo
 import android.graphics.Color
 import android.graphics.Typeface
-import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.text.InputType
@@ -17,15 +15,17 @@ import android.view.HapticFeedbackConstants
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
-import android.view.WindowManager
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.widget.ArrayAdapter
 import android.widget.EditText
 import android.widget.FrameLayout
+import android.widget.ImageButton
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
+import androidx.core.content.ContextCompat
 import androidx.core.widget.addTextChangedListener
 import androidx.fragment.app.Fragment
 import androidx.lifecycle.lifecycleScope
@@ -35,6 +35,8 @@ import com.dashboard.kotlin.MApplication.Companion.KV
 import com.dashboard.kotlin.clashhelper.ClashConfig
 import com.dashboard.kotlin.clashhelper.ClashStatus
 import com.dashboard.kotlin.databinding.FragmentPackagesConfPageBinding
+import com.google.android.material.bottomsheet.BottomSheetDialog
+import com.google.android.material.button.MaterialButton
 import com.topjohnwu.superuser.Shell
 import kotlinx.coroutines.DelicateCoroutinesApi
 import kotlinx.coroutines.Dispatchers
@@ -112,7 +114,7 @@ class PackagesConfPage : Fragment() {
     @Volatile
     private var isBusy = false
 
-    private var activeDialog: AlertDialog? = null
+    private var activeSheetDialog: BottomSheetDialog? = null
     private var pickerDialogAdapter: PickerCandidateAdapter? = null
     private var pickerSearchQuery: String = ""
 
@@ -126,8 +128,8 @@ class PackagesConfPage : Fragment() {
     }
 
     override fun onDestroyView() {
-        activeDialog?.dismiss()
-        activeDialog = null
+        activeSheetDialog?.dismiss()
+        activeSheetDialog = null
         pickerDialogAdapter = null
         super.onDestroyView()
         _binding = null
@@ -135,6 +137,7 @@ class PackagesConfPage : Fragment() {
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
+
         setupVisualStyle()
         setupControls()
         loadInitialDataAsync()
@@ -142,39 +145,34 @@ class PackagesConfPage : Fragment() {
     }
 
     private fun setupVisualStyle() {
-        binding.viewModeDot.background = GradientDrawable().apply {
-            shape = GradientDrawable.OVAL
-            setColor(0xFF22C55E.toInt())
-        }
-        binding.btnReset.background = pillBg(0xFFF3F4F6.toInt(), 0xFFE5E7EB.toInt(), 18f)
-        binding.boxAppSelector.background = pillBg(0xFFF3F4F6.toInt(), 0xFFE5E7EB.toInt(), 12f)
-        binding.spAction.background = pillBg(0xFFF3F4F6.toInt(), 0xFFE5E7EB.toInt(), 12f)
+        val ctx = requireContext()
+        binding.viewModeDot.background = UiKit.dotDrawable(ctx, R.color.signal_active_dot)
+        binding.btnReset.background = UiKit.pillDrawable(
+            ctx,
+            R.color.bg_surface_secondary,
+            R.color.border_subtle,
+            radiusDp = 22f
+        )
+        binding.tvSwitchHint.background = UiKit.pillDrawable(
+            ctx,
+            R.color.bg_surface_secondary,
+            R.color.border_subtle,
+            radiusDp = 20f
+        )
         applyCloneToggleStyle()
     }
 
-    private fun pillBg(
-        fillColor: Int,
-        strokeColor: Int = Color.TRANSPARENT,
-        radiusDp: Float = 12f
-    ): GradientDrawable {
-        val density = resources.displayMetrics.density
-        return GradientDrawable().apply {
-            setColor(fillColor)
-            cornerRadius = radiusDp * density
-            if (strokeColor != Color.TRANSPARENT) {
-                setStroke((1f * density).toInt(), strokeColor)
-            }
-        }
-    }
-
     private fun applyModeHeaderUI() {
+        val ctx = context ?: return
         if (_binding == null) return
         if (isWhitelistMode) {
-            (binding.viewModeDot.background as? GradientDrawable)?.setColor(0xFF3B6FA0.toInt())
+            (binding.viewModeDot.background as? GradientDrawable)
+                ?.setColor(ContextCompat.getColor(ctx, R.color.accent_primary))
             binding.tvModeTitle.text = "白名单模式"
-            binding.tvModeSubtitle.text = "仅名单内走代理"
+            binding.tvModeSubtitle.text = "仅名单内应用走代理"
         } else {
-            (binding.viewModeDot.background as? GradientDrawable)?.setColor(0xFF22C55E.toInt())
+            (binding.viewModeDot.background as? GradientDrawable)
+                ?.setColor(ContextCompat.getColor(ctx, R.color.signal_active_dot))
             binding.tvModeTitle.text = "黑名单模式"
             binding.tvModeSubtitle.text = "名单内不走代理"
         }
@@ -200,69 +198,50 @@ class PackagesConfPage : Fragment() {
     }
 
     private fun applyCloneToggleStyle() {
+        val ctx = context ?: return
         if (_binding == null) return
         if (cloneToggleEnabled) {
-            binding.btnToggleClone.background = pillBg(0xFFE8F1FA.toInt(), 0xFF93C5FD.toInt(), 15f)
-            binding.btnToggleClone.setTextColor(0xFF3B6FA0.toInt())
+            binding.btnToggleClone.background = UiKit.pillDrawable(
+                ctx,
+                R.color.accent_soft_bg,
+                R.color.accent_soft_stroke,
+                radiusDp = 19f
+            )
+            binding.btnToggleClone.setTextColor(ContextCompat.getColor(ctx, R.color.accent_soft_text))
         } else {
-            binding.btnToggleClone.background = pillBg(0xFFF3F4F6.toInt(), 0xFFE5E7EB.toInt(), 15f)
-            binding.btnToggleClone.setTextColor(0xFF6B7280.toInt())
+            binding.btnToggleClone.background = UiKit.pillDrawable(
+                ctx,
+                R.color.bg_surface_secondary,
+                R.color.border_subtle,
+                radiusDp = 19f
+            )
+            binding.btnToggleClone.setTextColor(ContextCompat.getColor(ctx, R.color.text_secondary))
         }
     }
 
     private fun setupControls() {
         updateActionSpinnerAdapter(keepSelection = false)
 
-        // 隐身切换黑/白名单：长按卡片模式文字区域触发，界面不出现显眼按钮或提示
+        // 保留原版长按防误触切换，单击温和提示用户操作方式
+        binding.layoutModeTrigger.setOnClickListener {
+            Toast.makeText(context, "长按此处可切换黑/白名单模式", Toast.LENGTH_SHORT).show()
+        }
         binding.layoutModeTrigger.setOnLongClickListener { v ->
             v.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
             performStealthModeSwitch()
             true
         }
 
-        binding.btnReset.setOnClickListener {
-            val ctx = context ?: return@setOnClickListener
-            val baseline = KV.getString(KV_PACKAGES_LIST_BASELINE, null)
-            if (baseline == null) {
-                Toast.makeText(ctx, "暂无重置基准，可先长按「重置」保存当前配置", Toast.LENGTH_SHORT).show()
-                return@setOnClickListener
-            }
-            activeDialog?.dismiss()
-            activeDialog = AlertDialog.Builder(ctx)
-                .setTitle("重置 packages.list")
-                .setMessage("将恢复至已保存的基准配置并覆盖当前 $PACKAGES_LIST_PATH（长按「重置」可将当前配置设为新基准），是否继续？")
-                .setNegativeButton("取消", null)
-                .setPositiveButton("确定重置") { _, _ ->
-                    resetToBaseline(baseline)
-                }
-                .show()
-        }
-
+        binding.btnReset.setOnClickListener { showResetOptionsSheet() }
         binding.btnReset.setOnLongClickListener {
-            val ctx = context ?: return@setOnLongClickListener true
-            activeDialog?.dismiss()
-            activeDialog = AlertDialog.Builder(ctx)
-                .setTitle("更新重置基准")
-                .setMessage("将当前已生效的 $PACKAGES_LIST_PATH 设为新的重置基准，是否继续？")
-                .setNegativeButton("取消", null)
-                .setPositiveButton("确定更新") { _, _ ->
-                    updateBaselineFromDisk()
-                }
-                .show()
+            updateBaselineFromDisk()
             true
         }
 
-        binding.btnSave.setOnClickListener {
-            savePackagesList()
-        }
+        binding.btnSave.setOnClickListener { savePackagesList() }
 
-        binding.boxAppSelector.setOnClickListener {
-            showAppPickerDialog()
-        }
-
-        binding.btnClearSelection.setOnClickListener {
-            clearSelection()
-        }
+        binding.boxAppSelector.setOnClickListener { showAppPickerSheet() }
+        binding.btnClearSelection.setOnClickListener { clearSelection() }
 
         binding.btnToggleClone.setOnClickListener {
             val baseKey = selectedTarget
@@ -275,9 +254,7 @@ class PackagesConfPage : Fragment() {
             applySelectedTarget(nextKey, resolvePackageLabel(nextKey.packageName, nextKey.userId))
         }
 
-        binding.btnAddRule.setOnClickListener {
-            addOrUpdateRule()
-        }
+        binding.btnAddRule.setOnClickListener { addOrUpdateRule() }
 
         ruleAdapter = PackageRuleAdapter(
             onItemClick = { rule ->
@@ -285,7 +262,7 @@ class PackagesConfPage : Fragment() {
                 val label = resolvePackageLabel(key.packageName, key.userId)
                 applySelectedTarget(key, displayText = label)
                 binding.spAction.setSelection(if (rule.action == RuleAction.REJECT) 1 else 0)
-                Toast.makeText(context, "已回填，修改后点添加即可更新", Toast.LENGTH_SHORT).show()
+                Toast.makeText(context, "已填充到编辑区，修改后点击「添加」更新", Toast.LENGTH_SHORT).show()
             },
             onDeleteClick = { rule ->
                 allLines.remove(rule)
@@ -296,13 +273,134 @@ class PackagesConfPage : Fragment() {
         binding.rvRules.adapter = ruleAdapter
     }
 
-    /**
-     * 隐身长按切换黑/白名单模式：三前缀单文件直切，仅更新 clash.config 中的 mode 并触发静默热重载，无需搬运或覆写 packages.list
-     */
+    private fun showResetOptionsSheet() {
+        val ctx = context ?: return
+        val baseline = KV.getString(KV_PACKAGES_LIST_BASELINE, null)
+        val dp = ctx.resources.displayMetrics.density
+        fun dpInt(v: Float) = (v * dp).toInt()
+
+        val root = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dpInt(20f), dpInt(10f), dpInt(20f), dpInt(24f))
+        }
+        root.addView(
+            View(ctx).apply {
+                setBackgroundResource(R.drawable.bg_sheet_grabber)
+                layoutParams = LinearLayout.LayoutParams(dpInt(36f), dpInt(4f)).apply {
+                    gravity = Gravity.CENTER_HORIZONTAL
+                    bottomMargin = dpInt(14f)
+                }
+            }
+        )
+        root.addView(
+            TextView(ctx).apply {
+                text = "应用分流基准管理"
+                textSize = 18f
+                setTypeface(null, Typeface.BOLD)
+                setTextColor(ContextCompat.getColor(ctx, R.color.text_primary))
+            }
+        )
+        root.addView(
+            TextView(ctx).apply {
+                text = "可选择恢复为历史基准，或将当前已保存的应用分流名单设为新基准"
+                textSize = 13.5f
+                setTextColor(ContextCompat.getColor(ctx, R.color.text_secondary))
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply {
+                    topMargin = dpInt(4f)
+                    bottomMargin = dpInt(16f)
+                }
+            }
+        )
+
+        lateinit var sheet: BottomSheetDialog
+
+        fun addOption(title: String, desc: String, danger: Boolean, enabled: Boolean, onClick: () -> Unit) {
+            val row = LinearLayout(ctx).apply {
+                orientation = LinearLayout.VERTICAL
+                minimumHeight = dpInt(58f)
+                isEnabled = enabled
+                alpha = if (enabled) 1f else 0.45f
+                setPadding(dpInt(16f), dpInt(12f), dpInt(16f), dpInt(12f))
+                background = UiKit.pillDrawable(
+                    ctx,
+                    if (danger) R.color.signal_danger_bg else R.color.bg_surface_secondary,
+                    null,
+                    14f
+                )
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply {
+                    bottomMargin = dpInt(10f)
+                }
+                setOnClickListener {
+                    sheet.dismiss()
+                    onClick()
+                }
+            }
+            row.addView(
+                TextView(ctx).apply {
+                    text = title
+                    textSize = 15.5f
+                    setTypeface(null, Typeface.BOLD)
+                    setTextColor(
+                        ContextCompat.getColor(
+                            ctx,
+                            if (danger) R.color.signal_danger_text else R.color.text_primary
+                        )
+                    )
+                }
+            )
+            row.addView(
+                TextView(ctx).apply {
+                    text = desc
+                    textSize = 12.5f
+                    setTextColor(ContextCompat.getColor(ctx, R.color.text_secondary))
+                    layoutParams = LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT
+                    ).apply {
+                        topMargin = dpInt(2f)
+                    }
+                }
+            )
+            root.addView(row)
+        }
+
+        addOption(
+            title = "恢复为基准配置",
+            desc = if (baseline == null) "暂无已保存基准，请先点击下方保存新基准" else "将恢复到已备份的基准名单并立即热生效",
+            danger = true,
+            enabled = baseline != null
+        ) {
+            if (baseline != null) resetToBaseline(baseline)
+        }
+
+        addOption(
+            title = "将当前分流名单设为新基准",
+            desc = "保存当前系统内已生效的应用规则以便后续恢复",
+            danger = false,
+            enabled = true
+        ) {
+            updateBaselineFromDisk()
+        }
+
+        activeSheetDialog?.dismiss()
+        sheet = UiKit.createAppleSheet(ctx, root)
+        sheet.setOnDismissListener {
+            if (activeSheetDialog === sheet) activeSheetDialog = null
+        }
+        activeSheetDialog = sheet
+        sheet.show()
+    }
+
     private fun performStealthModeSwitch() {
         val ctx = context ?: return
         if (ClashStatus.isCmdRunning || isBusy) {
-            Toast.makeText(ctx, "正在执行其他命令，请稍候", Toast.LENGTH_SHORT).show()
+            Toast.makeText(ctx, "当前有命令正在执行，请稍后再试", Toast.LENGTH_SHORT).show()
             return
         }
 
@@ -341,45 +439,47 @@ class PackagesConfPage : Fragment() {
                 applyModeHeaderUI()
                 refreshRuleList()
                 val modeName = if (nextWhitelist) "白名单模式" else "黑名单模式"
-                val msg = if (clashRunning) {
-                    "已切换为$modeName，规则自动热生效"
-                } else {
-                    "已切换为$modeName"
-                }
+                val msg = if (clashRunning) "已切换为$modeName，规则自动热生效" else "已切换为$modeName"
                 Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
             }
         }
     }
 
     /**
-     * 弹出 Zashboard 风格纯白大圆角居中应用选择浮层（默认不弹键盘）
+     * 使用原生圆角 BottomSheetDialog 替代自定义 AlertDialog 实现应用选择器（带 Grabber、双态语义色与状态标签）
      */
-    private fun showAppPickerDialog() {
+    private fun showAppPickerSheet() {
         val ctx = context ?: return
-        activeDialog?.dismiss()
+        activeSheetDialog?.dismiss()
 
         val dm = ctx.resources.displayMetrics
-        val density = dm.density
-        fun dpInt(v: Float) = (v * density).toInt()
+        val dp = dm.density
+        fun dpInt(v: Float) = (v * dp).toInt()
 
-        val cardRoot = LinearLayout(ctx).apply {
+        val sheetRoot = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
             isFocusable = true
             isFocusableInTouchMode = true
             descendantFocusability = ViewGroup.FOCUS_BEFORE_DESCENDANTS
-            setPadding(dpInt(16f), dpInt(14f), dpInt(16f), dpInt(14f))
-            background = GradientDrawable().apply {
-                setColor(Color.WHITE)
-                cornerRadius = 22f * density
-                setStroke((1f * density).toInt(), 0xFFE5E7EB.toInt())
-            }
+            setPadding(dpInt(18f), dpInt(10f), dpInt(18f), dpInt(20f))
             layoutParams = ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
-                (dm.heightPixels * 0.68f).toInt()
+                (dm.heightPixels * 0.75f).toInt()
             )
         }
 
-        // 浮层顶栏：标题 + 右上角「含系统应用」开关 + 关闭按钮
+        // Grabber 拖拽把手
+        sheetRoot.addView(
+            View(ctx).apply {
+                setBackgroundResource(R.drawable.bg_sheet_grabber)
+                layoutParams = LinearLayout.LayoutParams(dpInt(36f), dpInt(4f)).apply {
+                    gravity = Gravity.CENTER_HORIZONTAL
+                    bottomMargin = dpInt(12f)
+                }
+            }
+        )
+
+        // 顶栏：标题 + 「含系统应用」切换胶囊 + 关闭按钮 (44x44dp)
         val headerRow = LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -391,8 +491,8 @@ class PackagesConfPage : Fragment() {
 
         val tvDialogTitle = TextView(ctx).apply {
             text = "选择应用"
-            textSize = 17f
-            setTextColor(0xFF111827.toInt())
+            textSize = 18f
+            setTextColor(ContextCompat.getColor(ctx, R.color.text_primary))
             setTypeface(null, Typeface.BOLD)
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
@@ -401,62 +501,85 @@ class PackagesConfPage : Fragment() {
 
         val btnSystemPill = TextView(ctx).apply {
             text = "含系统应用"
-            textSize = 12f
+            textSize = 12.5f
             setTypeface(null, Typeface.BOLD)
             maxLines = 1
             gravity = Gravity.CENTER
-            setPadding(dpInt(11f), dpInt(5f), dpInt(11f), dpInt(5f))
+            setPadding(dpInt(12f), dpInt(6f), dpInt(12f), dpInt(6f))
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT,
-                dpInt(30f)
+                dpInt(36f)
             ).apply {
-                marginEnd = dpInt(8f)
+                marginEnd = dpInt(6f)
             }
         }
 
         fun syncSystemPillStyle() {
             if (includeSystemApps) {
-                btnSystemPill.background = pillBg(0xFFE8F1FA.toInt(), 0xFF93C5FD.toInt(), 15f)
-                btnSystemPill.setTextColor(0xFF3B6FA0.toInt())
+                btnSystemPill.background = UiKit.pillDrawable(
+                    ctx,
+                    R.color.accent_soft_bg,
+                    R.color.accent_soft_stroke,
+                    18f
+                )
+                btnSystemPill.setTextColor(ContextCompat.getColor(ctx, R.color.accent_soft_text))
             } else {
-                btnSystemPill.background = pillBg(0xFFF3F4F6.toInt(), 0xFFE5E7EB.toInt(), 15f)
-                btnSystemPill.setTextColor(0xFF6B7280.toInt())
+                btnSystemPill.background = UiKit.pillDrawable(
+                    ctx,
+                    R.color.bg_surface_secondary,
+                    R.color.border_subtle,
+                    18f
+                )
+                btnSystemPill.setTextColor(ContextCompat.getColor(ctx, R.color.text_secondary))
             }
         }
         syncSystemPillStyle()
 
-        val btnCloseDialog = TextView(ctx).apply {
-            text = "×"
-            textSize = 20f
-            setTextColor(0xFF6B7280.toInt())
-            gravity = Gravity.CENTER
-            layoutParams = LinearLayout.LayoutParams(dpInt(32f), dpInt(32f))
+        val btnCloseDialog = ImageButton(ctx).apply {
+            setImageResource(R.drawable.ic_close)
+            contentDescription = ctx.getString(R.string.cd_close)
+            scaleType = ImageView.ScaleType.CENTER_INSIDE
+            setPadding(dpInt(12f), dpInt(12f), dpInt(12f), dpInt(12f))
+            val outVal = TypedValue()
+            ctx.theme.resolveAttribute(android.R.attr.selectableItemBackgroundBorderless, outVal, true)
+            setBackgroundResource(outVal.resourceId)
+            layoutParams = LinearLayout.LayoutParams(dpInt(44f), dpInt(44f))
         }
 
         headerRow.addView(tvDialogTitle)
         headerRow.addView(btnSystemPill)
         headerRow.addView(btnCloseDialog)
-        cardRoot.addView(headerRow)
+        sheetRoot.addView(headerRow)
 
-        // 独立搜索框（默认不自动获焦，仅用户主动点击后可输入）
+        // 搜索框
         val searchBoxRow = LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            background = pillBg(0xFFF3F4F6.toInt(), 0xFFE5E7EB.toInt(), 12f)
-            setPadding(dpInt(12f), 0, dpInt(6f), 0)
+            setBackgroundResource(R.drawable.bg_input_box)
+            setPadding(dpInt(12f), 0, dpInt(4f), 0)
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
-                dpInt(42f)
+                dpInt(44f)
             ).apply {
                 topMargin = dpInt(12f)
             }
         }
 
+        searchBoxRow.addView(
+            ImageView(ctx).apply {
+                setImageResource(R.drawable.ic_search)
+                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                layoutParams = LinearLayout.LayoutParams(dpInt(18f), dpInt(18f)).apply {
+                    marginEnd = dpInt(8f)
+                }
+            }
+        )
+
         val etSearch = EditText(ctx).apply {
             hint = "搜索应用名 / 包名 / 999>"
-            textSize = 13f
-            setTextColor(0xFF111827.toInt())
-            setHintTextColor(0xFF9CA3AF.toInt())
+            textSize = 14f
+            setTextColor(ContextCompat.getColor(ctx, R.color.text_primary))
+            setHintTextColor(ContextCompat.getColor(ctx, R.color.text_secondary))
             background = null
             setPadding(0, 0, 0, 0)
             isSingleLine = true
@@ -465,20 +588,22 @@ class PackagesConfPage : Fragment() {
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f)
         }
 
-        val btnClearQuery = TextView(ctx).apply {
-            text = "×"
-            textSize = 16f
-            setTextColor(0xFF6B7280.toInt())
-            gravity = Gravity.CENTER
+        val btnClearQuery = ImageButton(ctx).apply {
+            setImageResource(R.drawable.ic_close)
+            contentDescription = ctx.getString(R.string.cd_clear_input)
+            scaleType = ImageView.ScaleType.CENTER_INSIDE
+            setPadding(dpInt(11f), dpInt(11f), dpInt(11f), dpInt(11f))
+            val outVal = TypedValue()
+            ctx.theme.resolveAttribute(android.R.attr.selectableItemBackgroundBorderless, outVal, true)
+            setBackgroundResource(outVal.resourceId)
             visibility = View.GONE
-            layoutParams = LinearLayout.LayoutParams(dpInt(30f), dpInt(30f))
+            layoutParams = LinearLayout.LayoutParams(dpInt(40f), dpInt(40f))
         }
 
         searchBoxRow.addView(etSearch)
         searchBoxRow.addView(btnClearQuery)
-        cardRoot.addView(searchBoxRow)
+        sheetRoot.addView(searchBoxRow)
 
-        // 中间应用列表容器
         val listFrame = FrameLayout(ctx).apply {
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
@@ -499,9 +624,9 @@ class PackagesConfPage : Fragment() {
         }
 
         val tvEmptyDialog = TextView(ctx).apply {
-            text = if (allCandidates.isEmpty()) "正在加载已安装应用..." else "无匹配应用，可在底部使用输入的包名"
-            textSize = 13f
-            setTextColor(0xFF9CA3AF.toInt())
+            text = if (allCandidates.isEmpty()) "正在读取已安装应用…" else "无匹配应用，可使用下方手动包名"
+            textSize = 13.5f
+            setTextColor(ContextCompat.getColor(ctx, R.color.text_secondary))
             gravity = Gravity.CENTER
             visibility = View.GONE
             layoutParams = FrameLayout.LayoutParams(
@@ -513,35 +638,25 @@ class PackagesConfPage : Fragment() {
 
         listFrame.addView(rvCandidates)
         listFrame.addView(tvEmptyDialog)
-        cardRoot.addView(listFrame)
+        sheetRoot.addView(listFrame)
 
-        // 底部栏：「使用当前输入包名」兜底按钮
-        val bottomRow = LinearLayout(ctx).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.END or Gravity.CENTER_VERTICAL
-            layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT
-            )
-        }
-
-        val btnUseManualPkg = TextView(ctx).apply {
+        val btnUseManualPkg = MaterialButton(ctx).apply {
             text = "使用当前输入包名"
-            textSize = 13f
+            textSize = 14f
             setTypeface(null, Typeface.BOLD)
-            setTextColor(Color.WHITE)
-            gravity = Gravity.CENTER
-            background = pillBg(0xFF3B6FA0.toInt(), Color.TRANSPARENT, 12f)
-            setPadding(dpInt(16f), dpInt(9f), dpInt(16f), dpInt(9f))
+            setTextColor(ContextCompat.getColor(ctx, R.color.text_on_accent))
+            backgroundTintList = ContextCompat.getColorStateList(ctx, R.color.accent_button_bg)
+            cornerRadius = dpInt(14f)
+            insetTop = 0
+            insetBottom = 0
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
-                dpInt(40f)
+                dpInt(46f)
             )
         }
-        bottomRow.addView(btnUseManualPkg)
-        cardRoot.addView(bottomRow)
+        sheetRoot.addView(btnUseManualPkg)
 
-        lateinit var dialog: AlertDialog
+        lateinit var sheet: BottomSheetDialog
 
         fun hideIme(view: View?) {
             if (view == null) return
@@ -554,14 +669,14 @@ class PackagesConfPage : Fragment() {
                 hideIme(etSearch)
                 val key = PackageKey(candidate.userId, candidate.packageName)
                 applySelectedTarget(key, candidate.displayTitle)
-                dialog.dismiss()
+                sheet.dismiss()
             },
             onFilterUpdated = { count ->
                 if (count == 0) {
                     tvEmptyDialog.text = if (allCandidates.isEmpty()) {
-                        "正在加载已安装应用..."
+                        "正在读取已安装应用…"
                     } else {
-                        "无匹配应用，可在底部使用输入的包名"
+                        "无匹配应用，可使用下方手动包名"
                     }
                     tvEmptyDialog.visibility = View.VISIBLE
                 } else {
@@ -580,9 +695,7 @@ class PackagesConfPage : Fragment() {
             adapter.applyFilter(pickerSearchQuery)
         }
 
-        btnClearQuery.setOnClickListener {
-            etSearch.setText("")
-        }
+        btnClearQuery.setOnClickListener { etSearch.setText("") }
 
         etSearch.addTextChangedListener { editable ->
             val q = editable?.toString().orEmpty()
@@ -593,7 +706,7 @@ class PackagesConfPage : Fragment() {
 
         btnCloseDialog.setOnClickListener {
             hideIme(etSearch)
-            dialog.dismiss()
+            sheet.dismiss()
         }
 
         btnUseManualPkg.setOnClickListener {
@@ -611,7 +724,7 @@ class PackagesConfPage : Fragment() {
             if (!VALID_MANUAL_TARGET_REGEX.matches(normalized)) {
                 Toast.makeText(
                     ctx,
-                    "包名格式不合法（示例: com.example.app 或 999>com.example.app）",
+                    "包名格式无效（示例: com.example.app 或 999>com.example.app）",
                     Toast.LENGTH_SHORT
                 ).show()
                 return@setOnClickListener
@@ -620,7 +733,7 @@ class PackagesConfPage : Fragment() {
             if (parsedKey == null) {
                 Toast.makeText(
                     ctx,
-                    "包名格式不合法（示例: com.example.app 或 999>com.example.app）",
+                    "包名格式无效（示例: com.example.app 或 999>com.example.app）",
                     Toast.LENGTH_SHORT
                 ).show()
                 return@setOnClickListener
@@ -631,40 +744,18 @@ class PackagesConfPage : Fragment() {
             if (presetReject && _binding != null) {
                 binding.spAction.setSelection(1)
             }
-            dialog.dismiss()
+            sheet.dismiss()
         }
 
-        // 外包裹容器确保两侧留出合适间距
-        val outerWrap = FrameLayout(ctx).apply {
-            setPadding(dpInt(14f), 0, dpInt(14f), 0)
-            addView(cardRoot)
-        }
-
-        dialog = AlertDialog.Builder(ctx)
-            .setView(outerWrap)
-            .create()
-
-        dialog.setOnDismissListener {
-            if (activeDialog === dialog) {
-                activeDialog = null
-            }
+        sheet = UiKit.createAppleSheet(ctx, sheetRoot)
+        sheet.setOnDismissListener {
+            if (activeSheetDialog === sheet) activeSheetDialog = null
             pickerDialogAdapter = null
             pickerSearchQuery = ""
         }
-
-        dialog.window?.apply {
-            setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
-            setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN)
-        }
-        activeDialog = dialog
-        dialog.show()
-
-        // 二次校准窗口宽度为屏幕 92%，高度随内部 cardRoot 维持约 68%，且防止 EditText 抢焦点
-        dialog.window?.setLayout(
-            (dm.widthPixels * 0.94f).toInt(),
-            ViewGroup.LayoutParams.WRAP_CONTENT
-        )
-        cardRoot.requestFocus()
+        activeSheetDialog = sheet
+        sheet.show()
+        sheetRoot.requestFocus()
         etSearch.clearFocus()
     }
 
@@ -692,13 +783,14 @@ class PackagesConfPage : Fragment() {
     }
 
     private fun updateSelectedPreview() {
+        val ctx = context ?: return
         val target = selectedTarget
         if (target == null) {
             binding.tvSelectedPreview.text = "未选择应用"
-            binding.tvSelectedPreview.setTextColor(0xFF6B7280.toInt())
+            binding.tvSelectedPreview.setTextColor(ContextCompat.getColor(ctx, R.color.text_secondary))
         } else {
             binding.tvSelectedPreview.text = "已选: ${target.targetString}"
-            binding.tvSelectedPreview.setTextColor(0xFF2B5B84.toInt())
+            binding.tvSelectedPreview.setTextColor(ContextCompat.getColor(ctx, R.color.accent_soft_text))
         }
     }
 
@@ -729,23 +821,21 @@ class PackagesConfPage : Fragment() {
             if (matches.isNotEmpty()) {
                 val first = matches.first()
                 first.action = RuleAction.REJECT
-                for (extra in matches.drop(1)) {
-                    allLines.remove(extra)
-                }
-                Toast.makeText(context, "已更新规则，点击右上角保存生效", Toast.LENGTH_SHORT).show()
+                for (extra in matches.drop(1)) allLines.remove(extra)
+                Toast.makeText(context, "已更新规则，点击「保存」即可生效", Toast.LENGTH_SHORT).show()
             } else {
                 allLines.add(ConfLine.Rule(key.userId, key.packageName, RuleAction.REJECT))
-                Toast.makeText(context, "已添加规则，点击右上角保存生效", Toast.LENGTH_SHORT).show()
+                Toast.makeText(context, "已添加规则，点击「保存」即可生效", Toast.LENGTH_SHORT).show()
             }
         } else {
             val existing = allLines.filterIsInstance<ConfLine.Rule>()
                 .firstOrNull { it.uniqueKey == key && (it.action == targetAction || it.action == RuleAction.REJECT) }
             if (existing != null) {
                 existing.action = targetAction
-                Toast.makeText(context, "已更新规则，点击右上角保存生效", Toast.LENGTH_SHORT).show()
+                Toast.makeText(context, "已更新规则，点击「保存」即可生效", Toast.LENGTH_SHORT).show()
             } else {
                 allLines.add(ConfLine.Rule(key.userId, key.packageName, targetAction))
-                Toast.makeText(context, "已添加规则，点击右上角保存生效", Toast.LENGTH_SHORT).show()
+                Toast.makeText(context, "已添加规则，点击「保存」即可生效", Toast.LENGTH_SHORT).show()
             }
         }
 
@@ -781,9 +871,7 @@ class PackagesConfPage : Fragment() {
             while (keys.hasNext()) {
                 val pkg = keys.next()
                 val label = obj.optString(pkg).trim()
-                if (pkg.isNotEmpty() && label.isNotEmpty()) {
-                    memLabelCache[pkg] = label
-                }
+                if (pkg.isNotEmpty() && label.isNotEmpty()) memLabelCache[pkg] = label
             }
         }
     }
@@ -793,9 +881,7 @@ class PackagesConfPage : Fragment() {
         runCatching {
             val obj = JSONObject()
             for ((pkg, label) in map) {
-                if (pkg.isNotEmpty() && label.isNotEmpty()) {
-                    obj.put(pkg, label)
-                }
+                if (pkg.isNotEmpty() && label.isNotEmpty()) obj.put(pkg, label)
             }
             KV.putString(KV_APP_LABEL_CACHE, obj.toString())
         }
@@ -814,7 +900,6 @@ class PackagesConfPage : Fragment() {
             }
             val parsed = parseConfLines(lines)
 
-            // 优先定向查询已配置规则中尚未命中缓存的包名，确保首次进入也首帧直出中文名
             val pm = appCtx?.packageManager
             var cacheUpdated = false
             if (pm != null) {
@@ -832,9 +917,7 @@ class PackagesConfPage : Fragment() {
                         cacheUpdated = true
                     }
                 }
-                if (cacheUpdated) {
-                    persistLabelCache(memLabelCache)
-                }
+                if (cacheUpdated) persistLabelCache(memLabelCache)
             }
             val labelSnapshot = HashMap(memLabelCache)
 
@@ -869,16 +952,13 @@ class PackagesConfPage : Fragment() {
                 mainApps.add(AppCandidate(label, pkg, userId = null, isSystem = isSystem))
             }
 
-            // 探测 MIUI 分身应用（user 999），在非 MIUI 或未启用分身的 ROM 上静默忽略
             val cloneOut = Shell.cmd("pm list packages --user $MIUI_CLONE_USER_ID 2>/dev/null").exec().out
             val clonePkgs = LinkedHashSet<String>()
             for (line in cloneOut) {
                 val trimmed = line.trim()
                 if (!trimmed.startsWith("package:")) continue
                 val pkg = trimmed.removePrefix("package:").trim()
-                if (isValidParsedPackageName(pkg)) {
-                    clonePkgs.add(pkg)
-                }
+                if (isValidParsedPackageName(pkg)) clonePkgs.add(pkg)
             }
 
             val combined = ArrayList<AppCandidate>(mainApps.size + clonePkgs.size)
@@ -901,9 +981,7 @@ class PackagesConfPage : Fragment() {
             }
 
             val freshLabels = HashMap<String, String>(mainInfoMap.size)
-            for ((pkg, pair) in mainInfoMap) {
-                freshLabels[pkg] = pair.first
-            }
+            for ((pkg, pair) in mainInfoMap) freshLabels[pkg] = pair.first
             if (freshLabels.isNotEmpty()) {
                 memLabelCache.putAll(freshLabels)
                 memLabelCache.keys.retainAll(freshLabels.keys)
@@ -922,9 +1000,7 @@ class PackagesConfPage : Fragment() {
                 allCandidates.clear()
                 allCandidates.addAll(combined)
                 pickerDialogAdapter?.applyFilter(pickerSearchQuery)
-                if (displayedChanged) {
-                    ruleAdapter.notifyDataSetChanged()
-                }
+                if (displayedChanged) ruleAdapter.notifyDataSetChanged()
                 selectedTarget?.let { key ->
                     binding.tvAppSelector.text = resolvePackageLabel(key.packageName, key.userId)
                 }
@@ -934,7 +1010,7 @@ class PackagesConfPage : Fragment() {
 
     private fun resetToBaseline(baseline: String) {
         if (ClashStatus.isCmdRunning || isBusy) {
-            Toast.makeText(context, "正在执行其他命令，请稍候", Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, "当前有命令正在执行，请稍后再试", Toast.LENGTH_SHORT).show()
             return
         }
         isBusy = true
@@ -953,11 +1029,7 @@ class PackagesConfPage : Fragment() {
                     allLines.addAll(parsed)
                     clearSelection()
                     refreshRuleList()
-                    val msg = if (result.clashRunning) {
-                        "已恢复基准配置，自动热生效"
-                    } else {
-                        "已恢复基准配置"
-                    }
+                    val msg = if (result.clashRunning) "已恢复基准配置并热生效" else "已恢复基准配置"
                     Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
                 } else {
                     Toast.makeText(context, "重置失败，请检查 Root 权限", Toast.LENGTH_SHORT).show()
@@ -981,9 +1053,9 @@ class PackagesConfPage : Fragment() {
                     allLines.clear()
                     allLines.addAll(parsed)
                     refreshRuleList()
-                    Toast.makeText(context, "已将当前 packages.list 设为最新重置基准", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(context, "已将当前规则设为最新重置基准", Toast.LENGTH_SHORT).show()
                 } else {
-                    Toast.makeText(context, "当前 packages.list 不存在或读取失败", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(context, "分流配置文件不存在或读取失败", Toast.LENGTH_SHORT).show()
                 }
             }
         }
@@ -991,7 +1063,7 @@ class PackagesConfPage : Fragment() {
 
     private fun savePackagesList() {
         if (ClashStatus.isCmdRunning || isBusy) {
-            Toast.makeText(context, "正在执行其他命令，请稍候", Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, "当前有命令正在执行，请稍后再试", Toast.LENGTH_SHORT).show()
             return
         }
         val content = serializeLines(allLines)
@@ -1006,11 +1078,7 @@ class PackagesConfPage : Fragment() {
                 binding.btnSave.isEnabled = true
                 binding.btnReset.isEnabled = true
                 if (result.saved) {
-                    val msg = if (result.clashRunning) {
-                        "已保存，自动热生效"
-                    } else {
-                        "已保存（将在 Clash 启动时生效）"
-                    }
+                    val msg = if (result.clashRunning) "已保存，自动热生效" else "已保存（将在 Clash 启动时生效）"
                     Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
                 } else {
                     Toast.makeText(context, "保存失败，请检查 Root 权限", Toast.LENGTH_SHORT).show()
@@ -1019,24 +1087,17 @@ class PackagesConfPage : Fragment() {
         }
     }
 
-    private fun serializeLines(lines: List<ConfLine>): String {
-        return lines.joinToString("\n") { line ->
-            when (line) {
-                is ConfLine.Raw -> line.text
-                is ConfLine.Rule -> line.toConfString()
-            }
+    private fun serializeLines(lines: List<ConfLine>): String = lines.joinToString("\n") { line ->
+        when (line) {
+            is ConfLine.Raw -> line.text
+            is ConfLine.Rule -> line.toConfString()
         }
     }
 
-    /**
-     * 更新 /data/clash/clash.config 中的 mode="..." 配置，保持 UTF-8 无 BOM 与纯 LF 换行
-     */
     private fun updateClashConfigMode(newMode: String): Boolean {
         val cfgPath = ClashConfig.clashConfigFilePath
         val lines = Shell.cmd("cat \"$cfgPath\" 2>/dev/null").exec().out
-        if (lines.isEmpty() && !Shell.cmd("[ -f \"$cfgPath\" ]").exec().isSuccess) {
-            return false
-        }
+        if (lines.isEmpty() && !Shell.cmd("[ -f \"$cfgPath\" ]").exec().isSuccess) return false
 
         val modeRegex = Regex("^(\\s*(?:export\\s+)?)mode\\s*=.*$")
         val updated = ArrayList<String>(lines.size + 1)
@@ -1054,9 +1115,7 @@ class PackagesConfPage : Fragment() {
             }
             updated.add(clean)
         }
-        if (!replaced) {
-            updated.add("mode=\"$newMode\"")
-        }
+        if (!replaced) updated.add("mode=\"$newMode\"")
 
         val normalized = updated.joinToString("\n").trimEnd('\n') + "\n"
         val b64 = Base64.encodeToString(normalized.toByteArray(Charsets.UTF_8), Base64.NO_WRAP)
@@ -1165,10 +1224,6 @@ class PackagesConfPage : Fragment() {
         return SaveResult(ok, running)
     }
 
-    /**
-     * 解析 packages.list：支持 direct: / proxy: / reject:（兼容无前缀旧行按 direct: 解析）及 999> 分身格式；
-     * 不再兼容旧版 block:，完整保留空行、注释行与不可识别行，按同模式规则去重。
-     */
     private fun parseConfLines(confLines: List<String>): MutableList<ConfLine> {
         val parsed = mutableListOf<ConfLine>()
         val seenKeys = HashMap<Pair<PackageKey, RuleAction>, ConfLine.Rule>()
@@ -1208,16 +1263,12 @@ class PackagesConfPage : Fragment() {
                 continue
             }
 
-            if (rejectKeys.contains(rule.uniqueKey)) {
-                continue
-            }
+            if (rejectKeys.contains(rule.uniqueKey)) continue
 
             val dedupKey = rule.uniqueKey to rule.action
             val existing = seenKeys[dedupKey]
             if (existing != null) {
-                if (rule.trailingComment.isNotEmpty()) {
-                    existing.trailingComment = rule.trailingComment
-                }
+                if (rule.trailingComment.isNotEmpty()) existing.trailingComment = rule.trailingComment
             } else {
                 seenKeys[dedupKey] = rule
                 parsed.add(rule)
@@ -1243,9 +1294,7 @@ class PackagesConfPage : Fragment() {
                 action = RuleAction.REJECT
                 remain = bodyPart.substring(7).trim()
             }
-            bodyPart.contains(':') -> {
-                return null
-            }
+            bodyPart.contains(':') -> return null
             else -> {
                 action = RuleAction.DIRECT
                 remain = bodyPart
@@ -1275,19 +1324,14 @@ class PackagesConfPage : Fragment() {
         if (!VALID_MANUAL_TARGET_REGEX.matches(input)) return null
         val arrowIdx = input.indexOf('>')
         return if (arrowIdx >= 0) {
-            val uid = input.substring(0, arrowIdx)
-            val pkg = input.substring(arrowIdx + 1)
-            PackageKey(uid, pkg)
+            PackageKey(input.substring(0, arrowIdx), input.substring(arrowIdx + 1))
         } else {
             PackageKey(null, input)
         }
     }
 
-    private fun isValidParsedPackageName(pkg: String): Boolean {
-        return pkg.isNotEmpty() &&
-            !pkg.any { it.isWhitespace() } &&
-            PARSED_PACKAGE_NAME_REGEX.matches(pkg)
-    }
+    private fun isValidParsedPackageName(pkg: String): Boolean =
+        pkg.isNotEmpty() && !pkg.any { it.isWhitespace() } && PARSED_PACKAGE_NAME_REGEX.matches(pkg)
 
     private inner class PickerCandidateAdapter(
         private val onSelect: (AppCandidate) -> Unit,
@@ -1301,7 +1345,8 @@ class PackagesConfPage : Fragment() {
             val box: LinearLayout,
             val tvTitle: TextView,
             val tvCloneTag: TextView,
-            val tvCheck: TextView,
+            val tvRulePill: TextView,
+            val ivCheck: ImageView,
             val tvPkg: TextView
         ) : RecyclerView.ViewHolder(root)
 
@@ -1339,7 +1384,8 @@ class PackagesConfPage : Fragment() {
 
             val box = LinearLayout(ctx).apply {
                 orientation = LinearLayout.VERTICAL
-                setPadding(dpInt(12f), dpInt(9f), dpInt(12f), dpInt(9f))
+                minimumHeight = dpInt(54f)
+                setPadding(dpInt(12f), dpInt(10f), dpInt(12f), dpInt(10f))
                 layoutParams = FrameLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT,
                     ViewGroup.LayoutParams.WRAP_CONTENT
@@ -1352,7 +1398,7 @@ class PackagesConfPage : Fragment() {
             }
 
             val tvTitle = TextView(ctx).apply {
-                textSize = 14f
+                textSize = 14.5f
                 setTypeface(null, Typeface.BOLD)
                 maxLines = 1
                 ellipsize = TextUtils.TruncateAt.END
@@ -1360,13 +1406,10 @@ class PackagesConfPage : Fragment() {
             }
 
             val tvCloneTag = TextView(ctx).apply {
-                textSize = 10f
-                setTextColor(0xFF3B6FA0.toInt())
-                setPadding(dpInt(6f), dpInt(2f), dpInt(6f), dpInt(2f))
-                background = GradientDrawable().apply {
-                    setColor(0xFFE0F2FE.toInt())
-                    cornerRadius = 999f * dp
-                }
+                textSize = 11f
+                setTextColor(ContextCompat.getColor(ctx, R.color.accent_soft_text))
+                setPadding(dpInt(7f), dpInt(2f), dpInt(7f), dpInt(2f))
+                background = UiKit.pillDrawable(ctx, R.color.accent_soft_bg, radiusDp = 999f)
                 layoutParams = LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT,
                     ViewGroup.LayoutParams.WRAP_CONTENT
@@ -1375,15 +1418,22 @@ class PackagesConfPage : Fragment() {
                 }
             }
 
-            val tvCheck = TextView(ctx).apply {
-                text = "✓"
-                textSize = 14f
+            // 状态标签胶囊（图标/文字明确区分已配置动作，不再只依赖文字颜色）
+            val tvRulePill = TextView(ctx).apply {
+                textSize = 11f
                 setTypeface(null, Typeface.BOLD)
-                setTextColor(0xFF3B6FA0.toInt())
+                setPadding(dpInt(8f), dpInt(2.5f), dpInt(8f), dpInt(2.5f))
                 layoutParams = LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT,
                     ViewGroup.LayoutParams.WRAP_CONTENT
                 ).apply {
+                    marginStart = dpInt(6f)
+                }
+            }
+
+            val ivCheck = ImageView(ctx).apply {
+                setImageResource(R.drawable.ic_check_circle)
+                layoutParams = LinearLayout.LayoutParams(dpInt(18f), dpInt(18f)).apply {
                     marginStart = dpInt(8f)
                 }
             }
@@ -1403,23 +1453,23 @@ class PackagesConfPage : Fragment() {
 
             topRow.addView(tvTitle)
             topRow.addView(tvCloneTag)
-            topRow.addView(tvCheck)
+            topRow.addView(tvRulePill)
+            topRow.addView(ivCheck)
             box.addView(topRow)
             box.addView(tvPkg)
             wrapper.addView(box)
-            return VH(wrapper, box, tvTitle, tvCloneTag, tvCheck, tvPkg)
+            return VH(wrapper, box, tvTitle, tvCloneTag, tvRulePill, ivCheck, tvPkg)
         }
 
         override fun getItemCount(): Int = filtered.size
 
         override fun onBindViewHolder(holder: VH, position: Int) {
+            val ctx = holder.root.context
             val item = filtered[position]
-            val dp = holder.root.resources.displayMetrics.density
             val isSelected = selectedTarget != null &&
                 selectedTarget?.userId == item.userId &&
                 selectedTarget?.packageName == item.packageName
 
-            // 检测该候选应用是否已存在于当前模式生效规则中，按动作统一三色高亮（直连翡翠绿 / 代理钢蓝 / 断网正红）
             val existingRule = allLines.filterIsInstance<ConfLine.Rule>().firstOrNull { line ->
                 isRuleVisibleInCurrentMode(line) &&
                     line.packageName == item.packageName &&
@@ -1427,38 +1477,44 @@ class PackagesConfPage : Fragment() {
             }
 
             if (isSelected) {
-                holder.box.background = GradientDrawable().apply {
-                    setColor(0xFFE8F1FA.toInt())
-                    cornerRadius = 10f * dp
-                }
-                holder.tvTitle.setTextColor(0xFF1E3A5F.toInt())
-                holder.tvPkg.setTextColor(0xFF2B5B84.toInt())
-                holder.tvCheck.visibility = View.VISIBLE
+                holder.box.background = UiKit.pillDrawable(
+                    ctx,
+                    R.color.accent_soft_bg,
+                    R.color.accent_soft_stroke,
+                    radiusDp = 12f
+                )
+                holder.tvTitle.setTextColor(ContextCompat.getColor(ctx, R.color.accent_soft_text))
+                holder.tvPkg.setTextColor(ContextCompat.getColor(ctx, R.color.accent_soft_text))
+                holder.ivCheck.visibility = View.VISIBLE
             } else {
-                holder.box.background = null
-                // 按规则动作区分高亮色，未添加保持默认色，防止列表复用串色
-                when (existingRule?.action) {
-                    RuleAction.DIRECT -> {
-                        val c = Color.parseColor("#10B981")
-                        holder.tvTitle.setTextColor(c)
-                        holder.tvPkg.setTextColor(c)
-                    }
-                    RuleAction.PROXY -> {
-                        val c = Color.parseColor("#2B5B84")
-                        holder.tvTitle.setTextColor(c)
-                        holder.tvPkg.setTextColor(c)
-                    }
-                    RuleAction.REJECT -> {
-                        val c = Color.parseColor("#DC2626")
-                        holder.tvTitle.setTextColor(c)
-                        holder.tvPkg.setTextColor(c)
-                    }
-                    null -> {
-                        holder.tvTitle.setTextColor(0xFF111827.toInt())
-                        holder.tvPkg.setTextColor(0xFF6B7280.toInt())
-                    }
+                holder.box.background = UiKit.pillDrawable(ctx, R.color.bg_surface_secondary, null, 12f)
+                holder.tvTitle.setTextColor(ContextCompat.getColor(ctx, R.color.text_primary))
+                holder.tvPkg.setTextColor(ContextCompat.getColor(ctx, R.color.text_secondary))
+                holder.ivCheck.visibility = View.GONE
+            }
+
+            when (existingRule?.action) {
+                RuleAction.DIRECT -> {
+                    holder.tvRulePill.visibility = View.VISIBLE
+                    holder.tvRulePill.text = "已设直连"
+                    holder.tvRulePill.setTextColor(ContextCompat.getColor(ctx, R.color.signal_active_text))
+                    holder.tvRulePill.background = UiKit.pillDrawable(ctx, R.color.signal_active_bg, radiusDp = 999f)
                 }
-                holder.tvCheck.visibility = View.GONE
+                RuleAction.PROXY -> {
+                    holder.tvRulePill.visibility = View.VISIBLE
+                    holder.tvRulePill.text = "已设代理"
+                    holder.tvRulePill.setTextColor(ContextCompat.getColor(ctx, R.color.accent_soft_text))
+                    holder.tvRulePill.background = UiKit.pillDrawable(ctx, R.color.accent_soft_bg, radiusDp = 999f)
+                }
+                RuleAction.REJECT -> {
+                    holder.tvRulePill.visibility = View.VISIBLE
+                    holder.tvRulePill.text = "禁止联网"
+                    holder.tvRulePill.setTextColor(ContextCompat.getColor(ctx, R.color.signal_danger_text))
+                    holder.tvRulePill.background = UiKit.pillDrawable(ctx, R.color.signal_danger_bg, radiusDp = 999f)
+                }
+                null -> {
+                    holder.tvRulePill.visibility = View.GONE
+                }
             }
 
             holder.tvTitle.text = item.displayTitle
@@ -1470,9 +1526,7 @@ class PackagesConfPage : Fragment() {
                 holder.tvCloneTag.visibility = View.GONE
             }
 
-            holder.root.setOnClickListener {
-                onSelect(item)
-            }
+            holder.root.setOnClickListener { onSelect(item) }
         }
     }
 
@@ -1485,8 +1539,10 @@ class PackagesConfPage : Fragment() {
             val root: ViewGroup,
             val tvTitle: TextView,
             val tvTarget: TextView,
+            val badgeContainer: LinearLayout,
+            val ivBadgeIcon: ImageView,
             val tvBadge: TextView,
-            val tvDelete: TextView,
+            val btnDelete: ImageButton,
             val divider: View
         ) : RecyclerView.ViewHolder(root)
 
@@ -1506,7 +1562,8 @@ class PackagesConfPage : Fragment() {
             val row = LinearLayout(ctx).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                setPadding(dpInt(14f), dpInt(10f), dpInt(8f), dpInt(10f))
+                minimumHeight = dpInt(58f)
+                setPadding(dpInt(14f), dpInt(8f), dpInt(6f), dpInt(8f))
                 val outValue = TypedValue()
                 ctx.theme.resolveAttribute(android.R.attr.selectableItemBackground, outValue, true)
                 setBackgroundResource(outValue.resourceId)
@@ -1518,16 +1575,16 @@ class PackagesConfPage : Fragment() {
             }
 
             val tvTitle = TextView(ctx).apply {
-                setTextColor(0xFF111827.toInt())
-                textSize = 14f
+                setTextColor(ContextCompat.getColor(ctx, R.color.text_primary))
+                textSize = 14.5f
                 setTypeface(null, Typeface.BOLD)
                 maxLines = 1
                 ellipsize = TextUtils.TruncateAt.END
             }
 
             val tvTarget = TextView(ctx).apply {
-                setTextColor(0xFF6B7280.toInt())
-                textSize = 11f
+                setTextColor(ContextCompat.getColor(ctx, R.color.text_secondary))
+                textSize = 11.5f
                 typeface = Typeface.MONOSPACE
                 maxLines = 1
                 ellipsize = TextUtils.TruncateAt.END
@@ -1542,10 +1599,10 @@ class PackagesConfPage : Fragment() {
             leftCol.addView(tvTitle)
             leftCol.addView(tvTarget)
 
-            val tvBadge = TextView(ctx).apply {
-                textSize = 11f
-                setTypeface(null, Typeface.BOLD)
-                setPadding(dpInt(9f), dpInt(4f), dpInt(9f), dpInt(4f))
+            val badgeContainer = LinearLayout(ctx).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dpInt(9f), dpInt(4f), dpInt(10f), dpInt(4f))
                 layoutParams = LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT,
                     ViewGroup.LayoutParams.WRAP_CONTENT
@@ -1554,21 +1611,39 @@ class PackagesConfPage : Fragment() {
                 }
             }
 
-            val tvDelete = TextView(ctx).apply {
-                text = "×"
-                textSize = 18f
-                setTextColor(0xFF9CA3AF.toInt())
-                gravity = Gravity.CENTER
-                layoutParams = LinearLayout.LayoutParams(dpInt(34f), dpInt(34f)).apply {
-                    marginStart = dpInt(4f)
+            val ivBadgeIcon = ImageView(ctx).apply {
+                layoutParams = LinearLayout.LayoutParams(dpInt(13f), dpInt(13f)).apply {
+                    marginEnd = dpInt(4f)
+                }
+            }
+
+            val tvBadge = TextView(ctx).apply {
+                textSize = 11.5f
+                setTypeface(null, Typeface.BOLD)
+            }
+
+            badgeContainer.addView(ivBadgeIcon)
+            badgeContainer.addView(tvBadge)
+
+            // 48x48dp 无障碍安全删除按钮
+            val btnDelete = ImageButton(ctx).apply {
+                setImageResource(R.drawable.ic_delete)
+                contentDescription = ctx.getString(R.string.cd_delete_rule)
+                scaleType = ImageView.ScaleType.CENTER_INSIDE
+                setPadding(dpInt(13f), dpInt(13f), dpInt(13f), dpInt(13f))
+                val outVal = TypedValue()
+                ctx.theme.resolveAttribute(android.R.attr.selectableItemBackgroundBorderless, outVal, true)
+                setBackgroundResource(outVal.resourceId)
+                layoutParams = LinearLayout.LayoutParams(dpInt(48f), dpInt(48f)).apply {
+                    marginStart = dpInt(2f)
                 }
             }
 
             val divider = View(ctx).apply {
-                setBackgroundColor(0xFFF3F4F6.toInt())
+                setBackgroundColor(ContextCompat.getColor(ctx, R.color.divider_hairline))
                 layoutParams = LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT,
-                    dpInt(1f)
+                    dpInt(0.8f).coerceAtLeast(1)
                 ).apply {
                     marginStart = dpInt(14f)
                     marginEnd = dpInt(14f)
@@ -1576,54 +1651,59 @@ class PackagesConfPage : Fragment() {
             }
 
             row.addView(leftCol)
-            row.addView(tvBadge)
-            row.addView(tvDelete)
+            row.addView(badgeContainer)
+            row.addView(btnDelete)
             container.addView(row)
             container.addView(divider)
-            return VH(container, tvTitle, tvTarget, tvBadge, tvDelete, divider)
+            return VH(container, tvTitle, tvTarget, badgeContainer, ivBadgeIcon, tvBadge, btnDelete, divider)
         }
 
         override fun getItemCount(): Int = displayedRules.size
 
         override fun onBindViewHolder(holder: VH, position: Int) {
+            val ctx = holder.root.context
             val rule = displayedRules[position]
-            val dp = holder.root.resources.displayMetrics.density
-            fun dpInt(v: Float) = (v * dp).toInt()
 
             holder.tvTitle.text = resolvePackageLabel(rule.packageName, rule.userId)
             holder.tvTarget.text = rule.targetString
 
             when (rule.action) {
                 RuleAction.REJECT -> {
+                    holder.ivBadgeIcon.visibility = View.VISIBLE
+                    holder.ivBadgeIcon.setImageResource(R.drawable.ic_block)
                     holder.tvBadge.text = "禁止联网"
-                    holder.tvBadge.setTextColor(0xFFDC2626.toInt())
-                    holder.tvBadge.background = GradientDrawable().apply {
-                        setColor(0xFFFEE2E2.toInt())
-                        cornerRadius = 10f * dp
-                    }
+                    holder.tvBadge.setTextColor(ContextCompat.getColor(ctx, R.color.signal_danger_text))
+                    holder.badgeContainer.background = UiKit.pillDrawable(
+                        ctx,
+                        R.color.signal_danger_bg,
+                        radiusDp = 999f
+                    )
                 }
                 RuleAction.PROXY -> {
+                    holder.ivBadgeIcon.visibility = View.GONE
                     holder.tvBadge.text = "走代理"
-                    holder.tvBadge.setTextColor(0xFF2B5B84.toInt())
-                    holder.tvBadge.background = GradientDrawable().apply {
-                        setColor(0xFFE8F1FA.toInt())
-                        cornerRadius = 10f * dp
-                    }
+                    holder.tvBadge.setTextColor(ContextCompat.getColor(ctx, R.color.accent_soft_text))
+                    holder.badgeContainer.background = UiKit.pillDrawable(
+                        ctx,
+                        R.color.accent_soft_bg,
+                        radiusDp = 999f
+                    )
                 }
                 RuleAction.DIRECT -> {
+                    holder.ivBadgeIcon.visibility = View.GONE
                     holder.tvBadge.text = "不走代理"
-                    holder.tvBadge.setTextColor(0xFF2B5B84.toInt())
-                    holder.tvBadge.background = GradientDrawable().apply {
-                        setColor(0xFFE8F1FA.toInt())
-                        cornerRadius = 10f * dp
-                    }
+                    holder.tvBadge.setTextColor(ContextCompat.getColor(ctx, R.color.signal_active_text))
+                    holder.badgeContainer.background = UiKit.pillDrawable(
+                        ctx,
+                        R.color.signal_active_bg,
+                        radiusDp = 999f
+                    )
                 }
             }
-            holder.tvBadge.setPadding(dpInt(9f), dpInt(4f), dpInt(9f), dpInt(4f))
 
             holder.divider.visibility = if (position == displayedRules.lastIndex) View.GONE else View.VISIBLE
             holder.root.getChildAt(0).setOnClickListener { onItemClick(rule) }
-            holder.tvDelete.setOnClickListener { onDeleteClick(rule) }
+            holder.btnDelete.setOnClickListener { onDeleteClick(rule) }
         }
     }
 
