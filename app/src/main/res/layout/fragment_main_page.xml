@@ -1,28 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
-    xmlns:tools="http://schemas.android.com/tools"
-    android:id="@+id/main_page_root"
-    android:layout_width="match_parent"
-    android:layout_height="match_parent"
-    android:background="@color/hig_bg_canvas"
-    android:orientation="vertical"
-    tools:context=".MainPage">
+    xmlns:tools="http://schemas.android.com/tools" android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical" tools:context=".MainPage">
 
-    <androidx.appcompat.widget.LinearLayoutCompat
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:orientation="vertical">
+    <androidx.appcompat.widget.LinearLayoutCompat android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginBottom="10dp" android:orientation="vertical">
 
         <androidx.appcompat.widget.Toolbar
             android:id="@+id/mToolbar"
             android:layout_width="match_parent"
             android:layout_height="?attr/actionBarSize"
-            android:paddingStart="6dp"
-            android:paddingEnd="6dp"
-            android:theme="@style/ThemeOverlay.AppCompat.DayNight.ActionBar"
+            android:theme="@style/ThemeOverlay.AppCompat.ActionBar"
             app:menu="@menu/main_menu"
-            app:popupTheme="@style/ThemeOverlay.AppCompat.DayNight">
+            app:popupTheme="@style/ThemeOverlay.AppCompat.Light">
 
             <LinearLayout
                 android:id="@+id/layout_toolbar_title"
@@ -46,13 +35,10 @@
                     android:layout_height="wrap_content"
                     android:ellipsize="end"
                     android:includeFontPadding="false"
-                    android:letterSpacing="-0.01"
                     android:maxLines="1"
                     android:singleLine="true"
                     android:text="@string/app_name"
-                    android:textColor="@color/hig_text_primary"
-                    android:textSize="20sp"
-                    android:textStyle="bold" />
+                    android:textAppearance="@style/TextAppearance.AppCompat.Widget.ActionBar.Title" />
 
                 <TextView
                     android:id="@+id/tv_tun_badge"
@@ -68,26 +54,18 @@
                     android:paddingEnd="9dp"
                     android:paddingBottom="2.5dp"
                     android:text="TPROXY"
-                    android:textColor="@color/hig_badge_neutral_text"
+                    android:textColor="#48484A"
                     android:textSize="10.5sp"
                     android:textStyle="bold"
                     android:visibility="visible" />
             </LinearLayout>
         </androidx.appcompat.widget.Toolbar>
 
-        <include
-            android:id="@+id/layout_buttons"
-            layout="@layout/fragment_main_page_buttons" />
+        <include android:id="@+id/layout_buttons" layout="@layout/fragment_main_page_buttons"/>
 
     </androidx.appcompat.widget.LinearLayoutCompat>
 
-    <include
-        android:id="@+id/layout_pages"
-        layout="@layout/fragment_main_pages"
-        android:layout_width="match_parent"
-        android:layout_height="0dp"
-        android:layout_weight="1"
-        android:layout_marginTop="8dp"
-        android:layout_marginBottom="4dp" />
+
+    <include android:id="@+id/layout_pages" layout="@layout/fragment_main_pages" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:layout_marginTop="10dp" android:layout_marginBottom="10dp" />
 
 </LinearLayout>

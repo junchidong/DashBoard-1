@@ -7,23 +7,4 @@
     <color name="colorPrimaryDark">#154A74</color>
     <color name="green">#00C54C</color>
     <color name="orange">#F84800</color>
-
-    <!-- HIG 设计令牌：仅用于主页与网络联动规则页 -->
-    <color name="hig_bg_canvas">#F2F2F7</color>
-    <color name="hig_bg_surface">#FFFFFF</color>
-    <color name="hig_bg_surface_secondary">#F2F2F7</color>
-    <color name="hig_border_subtle">#E5E5EA</color>
-    <color name="hig_divider_hairline">#EFEFF4</color>
-    <color name="hig_text_primary">#1C1C1E</color>
-    <color name="hig_text_secondary">#8E8E93</color>
-    <color name="hig_accent_primary">#007AFF</color>
-    <color name="hig_accent_soft_bg">#E8F2FF</color>
-    <color name="hig_hero_running">#1B7F4B</color>
-    <color name="hig_hero_stop">#4B5563</color>
-    <color name="hig_hero_busy">#0066D6</color>
-    <color name="hig_hero_error">#C5221F</color>
-    <color name="hig_badge_neutral_bg">#EBEBF0</color>
-    <color name="hig_badge_neutral_stroke">#E5E5EA</color>
-    <color name="hig_badge_neutral_text">#48484A</color>
-    <color name="hig_dot_inactive">#D1D1D6</color>
 </resources>

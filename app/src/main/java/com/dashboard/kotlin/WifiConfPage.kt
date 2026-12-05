@@ -2,7 +2,6 @@ package com.dashboard.kotlin
 
 import android.app.AlertDialog
 import android.content.Context
-import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
@@ -11,6 +10,7 @@ import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
 import android.os.Bundle
+import android.os.SystemClock
 import android.telephony.SubscriptionManager
 import android.telephony.TelephonyManager
 import android.text.TextUtils
@@ -35,15 +35,20 @@ import com.dashboard.kotlin.clashhelper.ClashConfig
 import com.dashboard.kotlin.clashhelper.ClashStatus
 import com.dashboard.kotlin.databinding.FragmentWifiConfPageBinding
 import com.topjohnwu.superuser.Shell
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.DelicateCoroutinesApi
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
+import java.util.concurrent.atomic.AtomicBoolean
 
 @DelicateCoroutinesApi
 class WifiConfPage : Fragment() {
@@ -130,6 +135,8 @@ class WifiConfPage : Fragment() {
     private var transportCallback: ConnectivityManager.NetworkCallback? = null
     private var networkRefreshJob: Job? = null
     private var activeDialog: AlertDialog? = null
+    private var skipNextResumeRefresh = false
+    private var lastLoadedRawConf: String? = null
 
     override fun onCreateView(
         inflater: LayoutInflater,
@@ -144,6 +151,8 @@ class WifiConfPage : Fragment() {
         super.onViewCreated(view, savedInstanceState)
         setupVisualStyle()
         setupControls()
+        applyFastInitialSnapshot()
+        skipNextResumeRefresh = true
         loadInitialData()
         loadProxyCandidatesAsync()
     }
@@ -151,7 +160,11 @@ class WifiConfPage : Fragment() {
     override fun onResume() {
         super.onResume()
         registerRealtimeNetworkCallbacks()
-        scheduleNetworkAndHotspotRefresh(delayMs = 0L)
+        if (skipNextResumeRefresh) {
+            skipNextResumeRefresh = false
+        } else {
+            scheduleNetworkAndHotspotRefresh(delayMs = 0L)
+        }
     }
 
     override fun onPause() {
@@ -171,12 +184,8 @@ class WifiConfPage : Fragment() {
         _binding = null
     }
 
-    private fun isDarkMode(): Boolean =
-        (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
-
     private fun setupVisualStyle() {
         val density = resources.displayMetrics.density
-        val dark = isDarkMode()
         fun pillBg(fillColor: Int, strokeColor: Int = Color.TRANSPARENT, radiusDp: Float = 12f): GradientDrawable {
             return GradientDrawable().apply {
                 setColor(fillColor)
@@ -187,61 +196,34 @@ class WifiConfPage : Fragment() {
             }
         }
 
-        val canvasBg = if (dark) 0xFF000000.toInt() else 0xFFF2F2F7.toInt()
-        val cardBg = if (dark) 0xFF1C1C1E.toInt() else Color.WHITE
-        val cardStroke = if (dark) 0xFF38383A.toInt() else 0xFFE5E5EA.toInt()
-        val inputFill = if (dark) 0xFF2C2C2E.toInt() else 0xFFF2F2F7.toInt()
-        val inputStroke = if (dark) 0xFF3A3A3C.toInt() else 0xFFE5E5EA.toInt()
-        val primaryText = if (dark) 0xFFF5F5F7.toInt() else 0xFF1C1C1E.toInt()
-        val secondaryText = if (dark) 0xFF8E8E93.toInt() else 0xFF6B7280.toInt()
-        val softPillBg = if (dark) 0xFF1E3A5F.toInt() else 0xFFE8F1FA.toInt()
-        val softPillText = if (dark) 0xFF60A5FA.toInt() else 0xFF3B6FA0.toInt()
-
-        binding.wifiConfRoot.setBackgroundColor(canvasBg)
-        binding.tvWifiTitle.setTextColor(primaryText)
-        binding.tvCurSsid.setTextColor(primaryText)
-        binding.tvCurBssid.setTextColor(secondaryText)
-        binding.tvRuleCount.setTextColor(if (dark) 0xFFE5E5EA.toInt() else 0xFF1F2937.toInt())
-        binding.tvPriorityHint.setTextColor(secondaryText)
-        binding.tvFooterHint.setTextColor(if (dark) 0xFF6E6E73.toInt() else 0xFF9CA3AF.toInt())
-
-        listOf(binding.cardNetStatus, binding.cardRuleEditor, binding.cardRulesList).forEach { card ->
-            card.setCardBackgroundColor(cardBg)
-            card.strokeColor = cardStroke
-        }
-
         binding.viewNetDot.background = GradientDrawable().apply {
             shape = GradientDrawable.OVAL
             setColor(0xFF9CA3AF.toInt())
         }
-        // 顶部热点按钮取消圆形白底与描边阴影，仅保留干净图标点击
-        binding.btnHotspotProxy.background = null
-        binding.btnReset.background = pillBg(
-            if (dark) 0xFF2C2C2E.toInt() else 0xFFEBEBF0.toInt(),
-            if (dark) 0xFF3A3A3C.toInt() else 0xFFE5E5EA.toInt(),
-            18f
-        )
-        binding.btnReset.setTextColor(if (dark) 0xFFAEAEB2.toInt() else 0xFF6B7280.toInt())
-
-        listOf(binding.btnFillSsid, binding.btnFillBssid, binding.btnFillCell).forEach { chip ->
-            chip.background = pillBg(softPillBg, Color.TRANSPARENT, 15f)
-            chip.setTextColor(softPillText)
+        binding.btnHotspotProxy.background = GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            setColor(Color.WHITE)
+            setStroke((1f * density).toInt(), 0xFFE5E7EB.toInt())
         }
-
-        binding.etMatchKey.background = pillBg(inputFill, inputStroke, 12f)
-        binding.spAction.background = pillBg(inputFill, inputStroke, 12f)
-        binding.etTarget.background = pillBg(inputFill, inputStroke, 12f)
-        binding.etRemark.background = pillBg(inputFill, inputStroke, 12f)
-        listOf(binding.etMatchKey, binding.etTarget, binding.etRemark).forEach { edit ->
-            edit.setTextColor(primaryText)
-            edit.setHintTextColor(if (dark) 0xFF6E6E73.toInt() else 0xFF9CA3AF.toInt())
-        }
+        binding.btnReset.background = pillBg(0xFFF3F4F6.toInt(), 0xFFE5E7EB.toInt(), 18f)
+        binding.btnFillSsid.background = pillBg(0xFFE8F1FA.toInt(), Color.TRANSPARENT, 15f)
+        binding.btnFillBssid.background = pillBg(0xFFE8F1FA.toInt(), Color.TRANSPARENT, 15f)
+        binding.btnFillCell.background = pillBg(0xFFE8F1FA.toInt(), Color.TRANSPARENT, 15f)
+        binding.etMatchKey.background = pillBg(0xFFF3F4F6.toInt(), 0xFFE5E7EB.toInt(), 12f)
+        binding.spAction.background = pillBg(0xFFF3F4F6.toInt(), 0xFFE5E7EB.toInt(), 12f)
+        binding.etTarget.background = pillBg(0xFFF3F4F6.toInt(), 0xFFE5E7EB.toInt(), 12f)
+        binding.etRemark.background = pillBg(0xFFF3F4F6.toInt(), 0xFFE5E7EB.toInt(), 12f)
         applyHotspotButtonUI()
     }
 
     private fun applyHotspotButtonUI() {
         if (_binding == null) return
-        binding.btnHotspotProxy.background = null
+        val density = resources.displayMetrics.density
+        binding.btnHotspotProxy.background = GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            setColor(Color.WHITE)
+            setStroke((1f * density).toInt(), 0xFFE5E7EB.toInt())
+        }
         binding.btnHotspotProxy.setImageResource(
             if (hotspotState.isActive) R.drawable.ic_hotspot_on else R.drawable.ic_hotspot_off
         )
@@ -468,6 +450,7 @@ class WifiConfPage : Fragment() {
             val res = Shell.cmd(cmd).exec()
             val ok = res.isSuccess && res.out.any { it.trim() == "OK_LOCK" }
             val latestHotspot = probeHotspotState()
+            persistHotspotSnapshot(latestHotspot)
 
             withContext(Dispatchers.Main) {
                 isHotspotToggling = false
@@ -535,194 +518,59 @@ class WifiConfPage : Fragment() {
             if (delayMs > 0L) {
                 delay(delayMs)
             }
-            val latestNet = probeCurrentNetworkState(appCtx)
-            val latestHotspot = probeHotspotState()
+            val (latestNet, latestHotspot) = coroutineScope {
+                val netTask = async { probeCurrentNetworkState(appCtx) }
+                val hotspotTask = async { probeHotspotState() }
+                netTask.await() to hotspotTask.await()
+            }
+            persistNetSnapshot(latestNet)
+            persistHotspotSnapshot(latestHotspot)
             withContext(Dispatchers.Main) {
                 if (_binding == null || !isAdded) return@withContext
-                netState = latestNet
-                hotspotState = latestHotspot
-                applyNetworkHeaderUI()
-                applyHotspotButtonUI()
-                recomputeHighlightAndNotify()
+                val netChanged = netState != latestNet
+                val hotspotChanged = hotspotState != latestHotspot
+                if (hotspotChanged) {
+                    hotspotState = latestHotspot
+                    applyHotspotButtonUI()
+                }
+                if (netChanged) {
+                    netState = latestNet
+                    applyNetworkHeaderUI()
+                    recomputeHighlightAndNotify()
+                }
             }
         }
-    }
-
-    private fun probeHotspotState(): HotspotState {
-        val cfgPath = ClashConfig.clashConfigFilePath
-        val out = Shell.cmd(
-            """
-            [ -f "$HOTSPOT_LOCK_PATH" ] && echo LOCK_ON || echo LOCK_OFF
-            awk '/^[[:space:]]*#/ {next} /^[[:space:]]*(export[[:space:]]+)?proxy_hotspot[[:space:]]*=/ {sub(/#.*$/, ""); sub(/^[^=]*=/, ""); gsub(/["'\'' \t\r]/, ""); val=tolower(${'$'}0)} END {print "CFG=" val}' "$cfgPath" 2>/dev/null
-            """.trimIndent()
-        ).exec().out
-        val lockOn = out.any { it.trim() == "LOCK_ON" }
-        val cfgLine = out.firstOrNull { it.startsWith("CFG=") }?.removePrefix("CFG=")?.trim().orEmpty()
-        return HotspotState(
-            lockExists = lockOn,
-            configFixedOn = cfgLine == "true"
-        )
-    }
-
-    private fun probeCurrentNetworkState(appCtx: Context): NetProbeState {
-        val cm = appCtx.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
-        val activeCaps = runCatching { cm?.getNetworkCapabilities(cm.activeNetwork) }.getOrNull()
-        val hasWifiCap = activeCaps?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true
-        val hasCellCap = activeCaps?.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) == true
-
-        val (routeDev, rawSsid, rawBssid) = probeWifiAndRouteViaShell()
-        val isCellRoute = routeDev.contains("rmnet") ||
-            routeDev.contains("ccmni") ||
-            routeDev.startsWith("seth_lte") ||
-            routeDev.startsWith("ppp") ||
-            routeDev.startsWith("wwan")
-
-        val isWifiActive = when {
-            routeDev.startsWith("wlan") -> true
-            isCellRoute -> false
-            hasWifiCap && !hasCellCap -> true
-            rawSsid.isNotEmpty() || rawBssid.isNotEmpty() -> true
-            else -> false
-        }
-
-        if (isWifiActive && (rawSsid.isNotEmpty() || rawBssid.isNotEmpty() || hasWifiCap || routeDev.startsWith("wlan"))) {
-            return NetProbeState(
-                kind = NetKind.WIFI,
-                ssid = rawSsid,
-                bssid = rawBssid
-            )
-        }
-
-        val plmn = probeDefaultDataPlmn(appCtx)
-        val hasCellular = isCellRoute || hasCellCap || plmn.isNotEmpty()
-        if (hasCellular) {
-            val (carrier, label) = mapPlmnToCarrier(plmn)
-            return NetProbeState(
-                kind = NetKind.CELLULAR,
-                cellCarrier = carrier,
-                cellLabel = label
-            )
-        }
-
-        return NetProbeState(kind = NetKind.NONE)
-    }
-
-    private fun probeWifiAndRouteViaShell(): Triple<String, String, String> {
-        val cmd = """
-            rdev=$(ip -4 route get 223.5.5.5 2>/dev/null | sed -n 's/.* dev \([^ ]*\).*/\1/p' | head -n 1)
-            printf 'ROUTE=%s\n' "${'$'}rdev"
-            ws=$(cmd wifi status 2>/dev/null)
-            ssid=""
-            bssid=""
-            if echo "${'$'}ws" | grep -q "Wifi is connected to"; then
-                ssid=$(echo "${'$'}ws" | sed -n 's/.*[[:space:]]SSID:[[:space:]]*"\([^"]*\)".*/\1/p' | head -n 1)
-                bssid=$(echo "${'$'}ws" | sed -n 's/.*BSSID:[[:space:]]*\([0-9a-fA-F:][0-9a-fA-F:]*\).*/\1/p' | head -n 1)
-            fi
-            if [ -z "${'$'}ssid" ] || [ -z "${'$'}bssid" ]; then
-                wd=$(dumpsys wifi 2>/dev/null | grep "mWifiInfo" | grep "Supplicant state: COMPLETED" | head -n 1)
-                if [ -n "${'$'}wd" ]; then
-                    ds=$(echo "${'$'}wd" | sed -n 's/.*[[:space:]]SSID:[[:space:]]*\(.*\),[[:space:]]*BSSID:.*/\1/p' | head -n 1 | sed 's/^"//; s/"$//')
-                    [ -z "${'$'}ds" ] && ds=$(echo "${'$'}wd" | sed -n 's/.*[[:space:]]SSID:[[:space:]]*"\{0,1\}\([^",]*\)"\{0,1\}.*/\1/p' | head -n 1)
-                    db=$(echo "${'$'}wd" | sed -n 's/.*BSSID:[[:space:]]*\([0-9a-fA-F:][0-9a-fA-F:]*\).*/\1/p' | head -n 1)
-                    [ -z "${'$'}ssid" ] && ssid="${'$'}ds"
-                    [ -z "${'$'}bssid" ] && bssid="${'$'}db"
-                fi
-            fi
-            printf 'SSID=%s\n' "${'$'}ssid"
-            printf 'BSSID=%s\n' "${'$'}bssid"
-        """.trimIndent()
-        val out = Shell.cmd(cmd).exec().out
-        var routeDev = ""
-        var ssid = ""
-        var bssid = ""
-        for (line in out) {
-            when {
-                line.startsWith("ROUTE=") -> routeDev = line.removePrefix("ROUTE=").trim()
-                line.startsWith("SSID=") -> ssid = line.removePrefix("SSID=").trim()
-                line.startsWith("BSSID=") -> bssid = line.removePrefix("BSSID=").trim().lowercase()
-            }
-        }
-        if (ssid in setOf("<unknown ssid>", "<none>", "null")) ssid = ""
-        if (bssid in setOf("00:00:00:00:00:00", "<none>", "null")) bssid = ""
-        return Triple(routeDev, ssid, bssid)
     }
 
     /**
-     * 优先通过 Android SubscriptionManager/TelephonyManager 精准读取默认数据卡 PLMN，失败回退 Root Shell
+     * 主线程同步回填内存预热或 MMKV 快照：第 1 帧直接显示规则列表与网络头，不等待耗时 Root Shell
      */
-    private fun probeDefaultDataPlmn(appCtx: Context): String {
-        val sysPlmn = runCatching {
-            val subId = SubscriptionManager.getDefaultDataSubscriptionId()
-            val baseTm = appCtx.getSystemService(Context.TELEPHONY_SERVICE) as? TelephonyManager
-            val tm = if (subId != SubscriptionManager.INVALID_SUBSCRIPTION_ID) {
-                baseTm?.createForSubscriptionId(subId) ?: baseTm
-            } else {
-                baseTm
-            }
-            extractValidPlmn(tm?.simOperator) ?: extractValidPlmn(tm?.networkOperator)
-        }.getOrNull()
-        if (!sysPlmn.isNullOrEmpty()) return sysPlmn
+    private fun applyFastInitialSnapshot() {
+        val appCtx = context?.applicationContext ?: return
+        val snapHotspot = memHotspotState ?: readHotspotFromKV()
+        if (snapHotspot != null) {
+            hotspotState = snapHotspot
+            applyHotspotButtonUI()
+        }
 
-        val shellCmd = """
-            sim_num=$(getprop gsm.sim.operator.numeric 2>/dev/null | tr -d ' \r\n')
-            op_num=$(getprop gsm.operator.numeric 2>/dev/null | tr -d ' \r\n')
-            c_isub=$(dumpsys isub 2>/dev/null | sed '/Local logs/,${'$'}d')
-            c_tel=$(dumpsys telephony.registry 2>/dev/null)
-            dsub=$(printf '%s\n' "${'$'}c_tel" | sed -n 's/.*mActiveDataSubId=\([0-9][0-9]*\).*/\1/p' | head -n 1)
-            [ -z "${'$'}dsub" ] && dsub=$(printf '%s\n' "${'$'}c_isub" | sed -n 's/.*defaultDataSubId=\([0-9][0-9]*\).*/\1/p' | head -n 1)
-            [ -z "${'$'}dsub" ] && dsub=$(settings get global multi_sim_data_call 2>/dev/null | tr -cd '0-9')
-            case "${'$'}dsub" in ""|0|2147483647) dsub="" ;; esac
-            slot=""
-            c_line=""
-            if [ -n "${'$'}dsub" ]; then
-                c_line=$(printf '%s\n' "${'$'}c_isub" | grep -E "(^|[^A-Za-z0-9_])(id|subId)=${'$'}dsub([^0-9]|$)" | grep -E "simSlotIndex=[0-9]" | head -n 1)
-                slot=$(printf '%s\n' "${'$'}c_line" | sed -n 's/.*simSlotIndex=\([0-9][0-9]*\).*/\1/p')
-            fi
-            [ -z "${'$'}slot" ] && slot=$(printf '%s\n' "${'$'}c_isub" | sed -n 's/.*defaultDataPhoneId=\([0-9][0-9]*\).*/\1/p' | head -n 1)
-            case "${'$'}slot" in
-                0|1|2|3)
-                    slot_idx=$((slot + 1))
-                    s_plmn=$(printf '%s' "${'$'}sim_num" | cut -d',' -f"${'$'}slot_idx" | tr -cd '0-9')
-                    n_plmn=$(printf '%s' "${'$'}op_num" | cut -d',' -f"${'$'}slot_idx" | tr -cd '0-9')
-                    [ -n "${'$'}s_plmn" ] && [ "${'$'}s_plmn" != "00000" ] && [ "${'$'}s_plmn" != "000000" ] && echo "PLMN=${'$'}s_plmn" && exit 0
-                    [ -n "${'$'}n_plmn" ] && [ "${'$'}n_plmn" != "00000" ] && [ "${'$'}n_plmn" != "000000" ] && echo "PLMN=${'$'}n_plmn" && exit 0
-                    ;;
-            esac
-            if [ -n "${'$'}c_line" ]; then
-                c_mcc=$(printf '%s\n' "${'$'}c_line" | sed -n 's/.*mcc=\([0-9][0-9]*\).*/\1/p')
-                [ -z "${'$'}c_mcc" ] && c_mcc=$(printf '%s\n' "${'$'}c_line" | sed -n 's/.*mcc_string=\([0-9][0-9]*\).*/\1/p')
-                c_mnc=$(printf '%s\n' "${'$'}c_line" | sed -n 's/.*mnc=\([0-9][0-9]*\).*/\1/p')
-                [ -z "${'$'}c_mnc" ] && c_mnc=$(printf '%s\n' "${'$'}c_line" | sed -n 's/.*mnc_string=\([0-9][0-9]*\).*/\1/p')
-                if [ "${'$'}{#c_mcc}" -eq 3 ] && [ "${'$'}c_mcc" != "000" ] && [ -n "${'$'}c_mnc" ] && [ "${'$'}{#c_mnc}" -le 3 ]; then
-                    [ ${'$'}{#c_mnc} -eq 1 ] && c_mnc="0${'$'}c_mnc"
-                    echo "PLMN=${'$'}c_mcc${'$'}c_mnc" && exit 0
-                fi
-            fi
-            fallback=$(printf '%s\n' "${'$'}sim_num" | tr ',' '\n' | tr -cd '0-9\n' | grep -E '^460[0-9][0-9]$' | head -n 1)
-            [ -z "${'$'}fallback" ] && fallback=$(printf '%s\n' "${'$'}op_num" | tr ',' '\n' | tr -cd '0-9\n' | grep -E '^460[0-9][0-9]$' | head -n 1)
-            [ -z "${'$'}fallback" ] && fallback=$(printf '%s\n%s\n' "${'$'}sim_num" "${'$'}op_num" | tr ',' '\n' | tr -cd '0-9\n' | grep -E '^[0-9]{5,6}$' | grep -vx '00000' | grep -vx '000000' | head -n 1)
-            echo "PLMN=${'$'}fallback"
-        """.trimIndent()
-        val out = Shell.cmd(shellCmd).exec().out
-        val raw = out.firstOrNull { it.startsWith("PLMN=") }?.removePrefix("PLMN=").orEmpty()
-        return extractValidPlmn(raw).orEmpty()
-    }
+        val snapNet = buildFastCachedNetState(appCtx)
+        if (snapNet != null) {
+            netState = snapNet
+            applyNetworkHeaderUI()
+        }
 
-    private fun extractValidPlmn(raw: String?): String? {
-        if (raw.isNullOrBlank()) return null
-        val digits = raw.filter { it.isDigit() }
-        if (digits.length !in 5..6 || digits == "00000" || digits == "000000") return null
-        return digits
-    }
-
-    private fun mapPlmnToCarrier(plmn: String): Pair<String, String> {
-        return when (plmn) {
-            "46000", "46002", "46004", "46007", "46008" -> "mobile" to "中国移动"
-            "46001", "46006", "46009" -> "unicom" to "中国联通"
-            "46003", "46005", "46011" -> "telecom" to "中国电信"
-            "46015" -> "broadnet" to "中国广电"
-            "" -> "" to "移动数据"
-            else -> "other_$plmn" to "其他运营商 ($plmn)"
+        val cachedLines = memConfLines ?: KV.getString(KV_WIFI_CONF_CACHE, null)
+            ?.takeIf { it.isNotEmpty() }
+            ?.lines()
+        if (cachedLines != null) {
+            val rawText = cachedLines.joinToString("\n").trimEnd('\n')
+            lastLoadedRawConf = rawText
+            val parsed = parseConfLines(cachedLines)
+            allLines.clear()
+            allLines.addAll(parsed)
+            collectTargetsFromParsed(parsed)
+            refreshRuleList()
+            updateTargetAdapter()
         }
     }
 
@@ -819,72 +667,50 @@ class WifiConfPage : Fragment() {
         refreshRuleList()
     }
 
-    private fun parseConfLines(confLines: List<String>): MutableList<ConfLine> {
-        val parsed = mutableListOf<ConfLine>()
-        confLines.forEach { rawLine ->
-            val clean = rawLine.trimEnd('\r')
-            val trimmed = clean.trim()
-            if (trimmed.isEmpty() || trimmed.startsWith("#")) {
-                parsed.add(ConfLine.Raw(clean))
-            } else {
-                val parts = clean.split("|")
-                if (parts.size >= 2) {
-                    val key = parts[0].trim()
-                    val act = WifiAction.fromConf(parts[1])
-                    val tgt = parts.getOrNull(2)?.trim().orEmpty()
-                    val rmk = parts.getOrNull(3)?.trim().orEmpty()
-                    if (key.isNotEmpty()) {
-                        parsed.add(ConfLine.Rule(key, act, tgt, rmk))
-                    } else {
-                        parsed.add(ConfLine.Raw(clean))
-                    }
-                } else {
-                    parsed.add(ConfLine.Raw(clean))
-                }
-            }
-        }
-        return parsed
-    }
-
-    private fun refreshRuleList() {
-        displayedRules.clear()
-        displayedRules.addAll(allLines.filterIsInstance<ConfLine.Rule>())
-        binding.tvRuleCount.text = "已配置规则 (${displayedRules.size})"
-        recomputeHighlightAndNotify()
-    }
-
-    private fun collectTargetsFromParsed(lines: List<ConfLine>) {
-        lines.filterIsInstance<ConfLine.Rule>().forEach { rule ->
-            if (rule.target.isNotEmpty()) {
-                targetCandidates.add(rule.target)
-            }
-        }
-    }
-
     private fun loadInitialData() {
         val appCtx = context?.applicationContext ?: return
         viewLifecycleOwner.lifecycleScope.launch(Dispatchers.IO) {
-            val latestHotspot = probeHotspotState()
-            val latestNet = probeCurrentNetworkState(appCtx)
+            coroutineScope {
+                val confTask = async { probeHotspotAndConfSingleShell() }
+                val netTask = async { probeCurrentNetworkState(appCtx) }
 
-            val confLines = Shell.cmd("cat \"$NETWORK_CONF_PATH\" 2>/dev/null").exec().out
-            val rawText = confLines.joinToString("\n").trimEnd('\n')
-            if (rawText.isNotBlank() && KV.getString(KV_WIFI_CONF_BASELINE, null) == null) {
-                KV.putString(KV_WIFI_CONF_BASELINE, rawText)
-            }
-            val parsed = parseConfLines(confLines)
+                val (latestHotspot, confLines) = confTask.await()
+                val rawText = confLines.joinToString("\n").trimEnd('\n')
+                if (rawText.isNotBlank() && KV.getString(KV_WIFI_CONF_BASELINE, null) == null) {
+                    KV.putString(KV_WIFI_CONF_BASELINE, rawText)
+                }
+                persistHotspotSnapshot(latestHotspot)
+                persistConfSnapshot(rawText, confLines)
 
-            withContext(Dispatchers.Main) {
-                if (_binding == null || !isAdded) return@withContext
-                hotspotState = latestHotspot
-                netState = latestNet
-                applyHotspotButtonUI()
-                applyNetworkHeaderUI()
-                allLines.clear()
-                allLines.addAll(parsed)
-                collectTargetsFromParsed(parsed)
-                refreshRuleList()
-                updateTargetAdapter()
+                val needUpdateConf = rawText != lastLoadedRawConf
+                val parsed = if (needUpdateConf) parseConfLines(confLines) else null
+
+                withContext(Dispatchers.Main) {
+                    if (_binding == null || !isAdded) return@withContext
+                    if (hotspotState != latestHotspot) {
+                        hotspotState = latestHotspot
+                        applyHotspotButtonUI()
+                    }
+                    if (needUpdateConf && parsed != null) {
+                        lastLoadedRawConf = rawText
+                        allLines.clear()
+                        allLines.addAll(parsed)
+                        collectTargetsFromParsed(parsed)
+                        refreshRuleList()
+                        updateTargetAdapter()
+                    }
+                }
+
+                val latestNet = netTask.await()
+                persistNetSnapshot(latestNet)
+                withContext(Dispatchers.Main) {
+                    if (_binding == null || !isAdded) return@withContext
+                    if (netState != latestNet) {
+                        netState = latestNet
+                        applyNetworkHeaderUI()
+                        recomputeHighlightAndNotify()
+                    }
+                }
             }
         }
     }
@@ -893,11 +719,16 @@ class WifiConfPage : Fragment() {
         binding.btnReset.isEnabled = false
         viewLifecycleOwner.lifecycleScope.launch(Dispatchers.IO) {
             val ok = writeConfContent(baseline)
-            val parsed = parseConfLines(baseline.lines())
+            val lines = baseline.lines()
+            if (ok) {
+                persistConfSnapshot(baseline.trimEnd('\n'), lines)
+            }
+            val parsed = parseConfLines(lines)
             withContext(Dispatchers.Main) {
                 if (_binding == null || !isAdded) return@withContext
                 binding.btnReset.isEnabled = true
                 if (ok) {
+                    lastLoadedRawConf = baseline.trimEnd('\n')
                     allLines.clear()
                     allLines.addAll(parsed)
                     collectTargetsFromParsed(parsed)
@@ -920,11 +751,15 @@ class WifiConfPage : Fragment() {
             val confLines = Shell.cmd("cat \"$NETWORK_CONF_PATH\" 2>/dev/null").exec().out
             val rawText = confLines.joinToString("\n").trimEnd('\n')
             val parsed = parseConfLines(confLines)
+            if (rawText.isNotBlank()) {
+                persistConfSnapshot(rawText, confLines)
+            }
             withContext(Dispatchers.Main) {
                 if (_binding == null || !isAdded) return@withContext
                 binding.btnReset.isEnabled = true
                 if (rawText.isNotBlank()) {
                     KV.putString(KV_WIFI_CONF_BASELINE, rawText)
+                    lastLoadedRawConf = rawText
                     allLines.clear()
                     allLines.addAll(parsed)
                     collectTargetsFromParsed(parsed)
@@ -1032,10 +867,15 @@ class WifiConfPage : Fragment() {
         binding.btnSave.isEnabled = false
         viewLifecycleOwner.lifecycleScope.launch(Dispatchers.IO) {
             val ok = writeConfContent(content)
+            if (ok) {
+                val normalized = content.replace("\r\n", "\n").replace("\r", "\n").trimEnd('\n')
+                persistConfSnapshot(normalized, normalized.lines())
+            }
             withContext(Dispatchers.Main) {
                 if (_binding == null || !isAdded) return@withContext
                 binding.btnSave.isEnabled = true
                 if (ok) {
+                    lastLoadedRawConf = content.replace("\r\n", "\n").replace("\r", "\n").trimEnd('\n')
                     Toast.makeText(context, "已保存，0.5 秒后自动热生效", Toast.LENGTH_SHORT).show()
                 } else {
                     Toast.makeText(context, "保存失败，请检查 Root 权限", Toast.LENGTH_SHORT).show()
@@ -1071,7 +911,7 @@ class WifiConfPage : Fragment() {
                 )
             }
 
-            // 方案 1：取消左侧胶囊占用与边框，直接从 14dp 基准线干净对齐
+            // 方案 1：取消左侧外包胶囊后，直接按 14dp 左基准线对齐，移除原 6dp+8dp 胶囊间距
             val row = LinearLayout(ctx).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
@@ -1087,7 +927,7 @@ class WifiConfPage : Fragment() {
             }
 
             val tvKey = TextView(ctx).apply {
-                setTextColor(0xFF1C1C1E.toInt())
+                setTextColor(0xFF111827.toInt())
                 textSize = 14f
                 setTypeface(null, Typeface.BOLD)
                 maxLines = 1
@@ -1163,16 +1003,13 @@ class WifiConfPage : Fragment() {
             fun dpInt(v: Float) = (v * dp).toInt()
             val strokePx = dpInt(1f).coerceAtLeast(1)
             val isActive = position == activeRuleIndex
-            val dark = isDarkMode()
-            val emeraldText = if (dark) 0xFF34D399.toInt() else 0xFF059669.toInt()
+            val emeraldText = 0xFF059669.toInt()
 
             holder.tvKey.text = rule.key
-            // 方案 1：取消左侧胶囊底与描边，生效行左侧上下两行文本统一使用翡翠绿
+            // 方案 1：取消左侧胶囊背景与边框，当前生效行左侧主标题与备注均改为高对比翡翠绿
             holder.tvKey.background = null
             holder.tvKey.setPadding(0, 0, 0, 0)
-            holder.tvKey.setTextColor(
-                if (isActive) emeraldText else if (dark) 0xFFF5F5F7.toInt() else 0xFF1C1C1E.toInt()
-            )
+            holder.tvKey.setTextColor(if (isActive) emeraldText else 0xFF111827.toInt())
 
             if (rule.remark.isNotEmpty()) {
                 holder.tvRemark.visibility = View.VISIBLE
@@ -1180,9 +1017,7 @@ class WifiConfPage : Fragment() {
             } else {
                 holder.tvRemark.visibility = View.GONE
             }
-            holder.tvRemark.setTextColor(
-                if (isActive) emeraldText else if (dark) 0xFF9CA3AF.toInt() else 0xFF6B7280.toInt()
-            )
+            holder.tvRemark.setTextColor(if (isActive) emeraldText else 0xFF6B7280.toInt())
             holder.tvRemark.setPadding(0, 0, 0, 0)
 
             val badgeText = if (rule.action.needTarget && rule.target.isNotEmpty()) {
@@ -1192,42 +1027,39 @@ class WifiConfPage : Fragment() {
             }
             holder.tvBadge.text = badgeText
             if (isActive) {
-                holder.tvBadge.setTextColor(if (dark) 0xFF6EE7B7.toInt() else 0xFF0F766E.toInt())
+                holder.tvBadge.setTextColor(0xFF0F766E.toInt())
                 holder.tvBadge.background = GradientDrawable().apply {
-                    setColor(if (dark) 0xFF064E3B.toInt() else 0xFFECFDF5.toInt())
+                    setColor(0xFFECFDF5.toInt())
                     cornerRadius = 999f * dp
                     setStroke(strokePx, 0xFF10B981.toInt())
                 }
             } else {
-                val inactiveBadgeText = if (dark) {
-                    when (rule.action) {
-                        WifiAction.NODE -> 0xFF60A5FA.toInt()
-                        WifiAction.DIRECT -> 0xFF4ADE80.toInt()
-                        WifiAction.GLOBAL -> 0xFFC084FC.toInt()
-                        WifiAction.RULE -> 0xFFD1D5DB.toInt()
-                        WifiAction.AUTO_ISP -> 0xFF2DD4BF.toInt()
-                    }
-                } else {
-                    rule.action.textColor
-                }
-                val inactiveBadgeBg = if (dark) {
-                    (inactiveBadgeText and 0x00FFFFFF) or 0x26000000
-                } else {
-                    rule.action.bgColor
-                }
-                holder.tvBadge.setTextColor(inactiveBadgeText)
+                holder.tvBadge.setTextColor(rule.action.textColor)
                 holder.tvBadge.background = GradientDrawable().apply {
-                    setColor(inactiveBadgeBg)
+                    setColor(rule.action.bgColor)
                     cornerRadius = 999f * dp
                 }
             }
             holder.tvBadge.setPadding(dpInt(9f), dpInt(4f), dpInt(9f), dpInt(4f))
 
-            holder.tvDelete.setTextColor(if (dark) 0xFF6E6E73.toInt() else 0xFF9CA3AF.toInt())
-            holder.divider.setBackgroundColor(if (dark) 0xFF2C2C2E.toInt() else 0xFFEFEFF4.toInt())
             holder.divider.visibility = if (position == displayedRules.lastIndex) View.GONE else View.VISIBLE
             holder.root.getChildAt(0).setOnClickListener { onItemClick(rule) }
             holder.tvDelete.setOnClickListener { onDeleteClick(rule) }
+        }
+    }
+
+    private fun refreshRuleList() {
+        displayedRules.clear()
+        displayedRules.addAll(allLines.filterIsInstance<ConfLine.Rule>())
+        binding.tvRuleCount.text = "已配置规则 (${displayedRules.size})"
+        recomputeHighlightAndNotify()
+    }
+
+    private fun collectTargetsFromParsed(lines: List<ConfLine>) {
+        lines.filterIsInstance<ConfLine.Rule>().forEach { rule ->
+            if (rule.target.isNotEmpty()) {
+                targetCandidates.add(rule.target)
+            }
         }
     }
 
@@ -1235,6 +1067,367 @@ class WifiConfPage : Fragment() {
         private const val NETWORK_CONF_PATH = "/data/clash/network.conf"
         private const val HOTSPOT_LOCK_PATH = "/data/clash/run/proxy_hotspot.lock"
         private const val KV_WIFI_CONF_BASELINE = "WIFI_CONF_BASELINE"
+        private const val KV_WIFI_CONF_CACHE = "WIFI_CONF_LAST_CACHE"
+        private const val KV_WIFI_HOTSPOT_LOCK = "WIFI_HOTSPOT_LOCK_CACHE"
+        private const val KV_WIFI_HOTSPOT_FIXED = "WIFI_HOTSPOT_FIXED_CACHE"
+        private const val KV_WIFI_NET_KIND = "WIFI_NET_KIND_CACHE"
+        private const val KV_WIFI_NET_SSID = "WIFI_NET_SSID_CACHE"
+        private const val KV_WIFI_NET_BSSID = "WIFI_NET_BSSID_CACHE"
+        private const val KV_WIFI_NET_CARRIER = "WIFI_NET_CARRIER_CACHE"
+        private const val KV_WIFI_NET_CELL_LABEL = "WIFI_NET_CELL_LABEL_CACHE"
+        private const val HOTSPOT_CONF_SPLIT = "___HOTSPOT_CONF_SPLIT___"
+        private const val PREFETCH_THROTTLE_MS = 1500L
         private val BSSID_KEY_REGEX = Regex("^([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}$")
+
+        @Volatile
+        private var memConfLines: List<String>? = null
+        @Volatile
+        private var memHotspotState: HotspotState? = null
+        @Volatile
+        private var memNetState: NetProbeState? = null
+        @Volatile
+        private var lastPrefetchElapsedMs: Long = 0L
+
+        private val prefetchInFlight = AtomicBoolean(false)
+        private val prefetchScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+        /**
+         * 在主页空闲时无感并发预热联动规则、热点与当前网络状态，进入页面即可零等待展示
+         */
+        fun prefetchAsync(appCtx: Context) {
+            val now = SystemClock.elapsedRealtime()
+            if (memConfLines != null && memNetState != null && now - lastPrefetchElapsedMs < PREFETCH_THROTTLE_MS) {
+                return
+            }
+            if (!prefetchInFlight.compareAndSet(false, true)) return
+            prefetchScope.launch {
+                try {
+                    coroutineScope {
+                        val confTask = async { probeHotspotAndConfSingleShell() }
+                        val netTask = async { probeCurrentNetworkState(appCtx) }
+                        val (hotspot, confLines) = confTask.await()
+                        val net = netTask.await()
+                        persistHotspotSnapshot(hotspot)
+                        persistConfSnapshot(confLines.joinToString("\n").trimEnd('\n'), confLines)
+                        persistNetSnapshot(net)
+                        lastPrefetchElapsedMs = SystemClock.elapsedRealtime()
+                    }
+                } catch (_: Throwable) {
+                } finally {
+                    prefetchInFlight.set(false)
+                }
+            }
+        }
+
+        private fun parseConfLines(confLines: List<String>): MutableList<ConfLine> {
+            val parsed = mutableListOf<ConfLine>()
+            confLines.forEach { rawLine ->
+                val clean = rawLine.trimEnd('\r')
+                val trimmed = clean.trim()
+                if (trimmed.isEmpty() || trimmed.startsWith("#")) {
+                    parsed.add(ConfLine.Raw(clean))
+                } else {
+                    val parts = clean.split("|")
+                    if (parts.size >= 2) {
+                        val key = parts[0].trim()
+                        val act = WifiAction.fromConf(parts[1])
+                        val tgt = parts.getOrNull(2)?.trim().orEmpty()
+                        val rmk = parts.getOrNull(3)?.trim().orEmpty()
+                        if (key.isNotEmpty()) {
+                            parsed.add(ConfLine.Rule(key, act, tgt, rmk))
+                        } else {
+                            parsed.add(ConfLine.Raw(clean))
+                        }
+                    } else {
+                        parsed.add(ConfLine.Raw(clean))
+                    }
+                }
+            }
+            return parsed
+        }
+
+        private fun persistConfSnapshot(rawText: String, lines: List<String>) {
+            memConfLines = lines.toList()
+            if (rawText.isNotEmpty()) {
+                KV.putString(KV_WIFI_CONF_CACHE, rawText)
+            }
+        }
+
+        private fun persistHotspotSnapshot(state: HotspotState) {
+            memHotspotState = state
+            KV.putBoolean(KV_WIFI_HOTSPOT_LOCK, state.lockExists)
+            KV.putBoolean(KV_WIFI_HOTSPOT_FIXED, state.configFixedOn)
+        }
+
+        private fun persistNetSnapshot(state: NetProbeState) {
+            memNetState = state
+            KV.putString(KV_WIFI_NET_KIND, state.kind.name)
+            KV.putString(KV_WIFI_NET_SSID, state.ssid)
+            KV.putString(KV_WIFI_NET_BSSID, state.bssid)
+            KV.putString(KV_WIFI_NET_CARRIER, state.cellCarrier)
+            KV.putString(KV_WIFI_NET_CELL_LABEL, state.cellLabel)
+        }
+
+        private fun readHotspotFromKV(): HotspotState? {
+            if (!KV.containsKey(KV_WIFI_HOTSPOT_LOCK)) return null
+            return HotspotState(
+                lockExists = KV.getBoolean(KV_WIFI_HOTSPOT_LOCK, false),
+                configFixedOn = KV.getBoolean(KV_WIFI_HOTSPOT_FIXED, false)
+            )
+        }
+
+        /**
+         * 零耗时构建首帧缓存网络态：结合 ConnectivityManager 当前活跃传输通道校验，避免显示过期异类网络
+         */
+        private fun buildFastCachedNetState(appCtx: Context): NetProbeState? {
+            val cm = appCtx.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+            val caps = runCatching { cm?.getNetworkCapabilities(cm.activeNetwork) }.getOrNull()
+            val hasWifiCap = caps?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true
+            val hasCellCap = caps?.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) == true
+
+            val cached = memNetState ?: run {
+                val kindName = KV.getString(KV_WIFI_NET_KIND, null) ?: return@run null
+                val kind = NetKind.entries.firstOrNull { it.name == kindName } ?: return@run null
+                NetProbeState(
+                    kind = kind,
+                    ssid = KV.getString(KV_WIFI_NET_SSID, "").orEmpty(),
+                    bssid = KV.getString(KV_WIFI_NET_BSSID, "").orEmpty(),
+                    cellCarrier = KV.getString(KV_WIFI_NET_CARRIER, "").orEmpty(),
+                    cellLabel = KV.getString(KV_WIFI_NET_CELL_LABEL, "").orEmpty()
+                )
+            }
+
+            if (hasCellCap && !hasWifiCap) {
+                val sysPlmn = probeSystemPlmnFast(appCtx)
+                if (!sysPlmn.isNullOrEmpty()) {
+                    val (carrier, label) = mapPlmnToCarrier(sysPlmn)
+                    return NetProbeState(kind = NetKind.CELLULAR, cellCarrier = carrier, cellLabel = label)
+                }
+                if (cached?.kind == NetKind.CELLULAR) return cached
+                return NetProbeState(kind = NetKind.CELLULAR, cellCarrier = "", cellLabel = "移动数据")
+            }
+
+            if (hasWifiCap) {
+                return if (cached?.kind == NetKind.WIFI && (cached.ssid.isNotEmpty() || cached.bssid.isNotEmpty())) {
+                    cached
+                } else {
+                    null
+                }
+            }
+
+            return cached
+        }
+
+        private fun probeHotspotAndConfSingleShell(): Pair<HotspotState, List<String>> {
+            val cfgPath = ClashConfig.clashConfigFilePath
+            val cmd = """
+                [ -f "$HOTSPOT_LOCK_PATH" ] && echo LOCK_ON || echo LOCK_OFF
+                awk '/^[[:space:]]*#/ {next} /^[[:space:]]*(export[[:space:]]+)?proxy_hotspot[[:space:]]*=/ {sub(/#.*$/, ""); sub(/^[^=]*=/, ""); gsub(/["'\'' \t\r]/, ""); val=tolower(${'$'}0)} END {print "CFG=" val}' "$cfgPath" 2>/dev/null
+                echo "$HOTSPOT_CONF_SPLIT"
+                cat "$NETWORK_CONF_PATH" 2>/dev/null
+            """.trimIndent()
+            val out = Shell.cmd(cmd).exec().out
+            val splitIdx = out.indexOf(HOTSPOT_CONF_SPLIT)
+            val header = if (splitIdx >= 0) out.subList(0, splitIdx) else out
+            val confLines = if (splitIdx >= 0 && splitIdx + 1 <= out.size) {
+                out.subList(splitIdx + 1, out.size).toList()
+            } else {
+                emptyList()
+            }
+            val lockOn = header.any { it.trim() == "LOCK_ON" }
+            val cfgLine = header.firstOrNull { it.startsWith("CFG=") }?.removePrefix("CFG=")?.trim().orEmpty()
+            return HotspotState(lockExists = lockOn, configFixedOn = cfgLine == "true") to confLines
+        }
+
+        private fun probeHotspotState(): HotspotState {
+            val cfgPath = ClashConfig.clashConfigFilePath
+            val out = Shell.cmd(
+                """
+                [ -f "$HOTSPOT_LOCK_PATH" ] && echo LOCK_ON || echo LOCK_OFF
+                awk '/^[[:space:]]*#/ {next} /^[[:space:]]*(export[[:space:]]+)?proxy_hotspot[[:space:]]*=/ {sub(/#.*$/, ""); sub(/^[^=]*=/, ""); gsub(/["'\'' \t\r]/, ""); val=tolower(${'$'}0)} END {print "CFG=" val}' "$cfgPath" 2>/dev/null
+                """.trimIndent()
+            ).exec().out
+            val lockOn = out.any { it.trim() == "LOCK_ON" }
+            val cfgLine = out.firstOrNull { it.startsWith("CFG=") }?.removePrefix("CFG=")?.trim().orEmpty()
+            return HotspotState(
+                lockExists = lockOn,
+                configFixedOn = cfgLine == "true"
+            )
+        }
+
+        private fun probeCurrentNetworkState(appCtx: Context): NetProbeState {
+            val cm = appCtx.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+            val activeCaps = runCatching { cm?.getNetworkCapabilities(cm.activeNetwork) }.getOrNull()
+            val hasWifiCap = activeCaps?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true
+            val hasCellCap = activeCaps?.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) == true
+
+            // 若系统连接能力已明确仅移动数据，跳过 Wi-Fi Shell 与重型 dumpsys wifi，直接走蜂窝分支
+            if (hasCellCap && !hasWifiCap) {
+                val plmn = probeDefaultDataPlmn(appCtx)
+                val (carrier, label) = mapPlmnToCarrier(plmn)
+                return NetProbeState(
+                    kind = NetKind.CELLULAR,
+                    cellCarrier = carrier,
+                    cellLabel = label
+                )
+            }
+
+            val (routeDev, rawSsid, rawBssid) = probeWifiAndRouteViaShell()
+            val isCellRoute = routeDev.contains("rmnet") ||
+                routeDev.contains("ccmni") ||
+                routeDev.startsWith("seth_lte") ||
+                routeDev.startsWith("ppp") ||
+                routeDev.startsWith("wwan")
+
+            val isWifiActive = when {
+                routeDev.startsWith("wlan") -> true
+                isCellRoute -> false
+                hasWifiCap && !hasCellCap -> true
+                rawSsid.isNotEmpty() || rawBssid.isNotEmpty() -> true
+                else -> false
+            }
+
+            if (isWifiActive && (rawSsid.isNotEmpty() || rawBssid.isNotEmpty() || hasWifiCap || routeDev.startsWith("wlan"))) {
+                return NetProbeState(
+                    kind = NetKind.WIFI,
+                    ssid = rawSsid,
+                    bssid = rawBssid
+                )
+            }
+
+            val plmn = probeDefaultDataPlmn(appCtx)
+            val hasCellular = isCellRoute || hasCellCap || plmn.isNotEmpty()
+            if (hasCellular) {
+                val (carrier, label) = mapPlmnToCarrier(plmn)
+                return NetProbeState(
+                    kind = NetKind.CELLULAR,
+                    cellCarrier = carrier,
+                    cellLabel = label
+                )
+            }
+
+            return NetProbeState(kind = NetKind.NONE)
+        }
+
+        private fun probeWifiAndRouteViaShell(): Triple<String, String, String> {
+            val cmd = """
+                rdev=$(ip -4 route get 223.5.5.5 2>/dev/null | sed -n 's/.* dev \([^ ]*\).*/\1/p' | head -n 1)
+                printf 'ROUTE=%s\n' "${'$'}rdev"
+                ws=$(cmd wifi status 2>/dev/null)
+                ssid=""
+                bssid=""
+                if echo "${'$'}ws" | grep -q "Wifi is connected to"; then
+                    ssid=$(echo "${'$'}ws" | sed -n 's/.*[[:space:]]SSID:[[:space:]]*"\([^"]*\)".*/\1/p' | head -n 1)
+                    bssid=$(echo "${'$'}ws" | sed -n 's/.*BSSID:[[:space:]]*\([0-9a-fA-F:][0-9a-fA-F:]*\).*/\1/p' | head -n 1)
+                fi
+                if [ -z "${'$'}ssid" ] || [ -z "${'$'}bssid" ]; then
+                    wd=$(dumpsys wifi 2>/dev/null | grep -m 1 "mWifiInfo.*Supplicant state: COMPLETED")
+                    [ -z "${'$'}wd" ] && wd=$(dumpsys wifi 2>/dev/null | grep "mWifiInfo" | grep "Supplicant state: COMPLETED" | head -n 1)
+                    if [ -n "${'$'}wd" ]; then
+                        ds=$(echo "${'$'}wd" | sed -n 's/.*[[:space:]]SSID:[[:space:]]*\(.*\),[[:space:]]*BSSID:.*/\1/p' | head -n 1 | sed 's/^"//; s/"$//')
+                        [ -z "${'$'}ds" ] && ds=$(echo "${'$'}wd" | sed -n 's/.*[[:space:]]SSID:[[:space:]]*"\{0,1\}\([^",]*\)"\{0,1\}.*/\1/p' | head -n 1)
+                        db=$(echo "${'$'}wd" | sed -n 's/.*BSSID:[[:space:]]*\([0-9a-fA-F:][0-9a-fA-F:]*\).*/\1/p' | head -n 1)
+                        [ -z "${'$'}ssid" ] && ssid="${'$'}ds"
+                        [ -z "${'$'}bssid" ] && bssid="${'$'}db"
+                    fi
+                fi
+                printf 'SSID=%s\n' "${'$'}ssid"
+                printf 'BSSID=%s\n' "${'$'}bssid"
+            """.trimIndent()
+            val out = Shell.cmd(cmd).exec().out
+            var routeDev = ""
+            var ssid = ""
+            var bssid = ""
+            for (line in out) {
+                when {
+                    line.startsWith("ROUTE=") -> routeDev = line.removePrefix("ROUTE=").trim()
+                    line.startsWith("SSID=") -> ssid = line.removePrefix("SSID=").trim()
+                    line.startsWith("BSSID=") -> bssid = line.removePrefix("BSSID=").trim().lowercase()
+                }
+            }
+            if (ssid in setOf("<unknown ssid>", "<none>", "null")) ssid = ""
+            if (bssid in setOf("00:00:00:00:00:00", "<none>", "null")) bssid = ""
+            return Triple(routeDev, ssid, bssid)
+        }
+
+        private fun probeSystemPlmnFast(appCtx: Context): String? {
+            return runCatching {
+                val subId = SubscriptionManager.getDefaultDataSubscriptionId()
+                val baseTm = appCtx.getSystemService(Context.TELEPHONY_SERVICE) as? TelephonyManager
+                val tm = if (subId != SubscriptionManager.INVALID_SUBSCRIPTION_ID) {
+                    baseTm?.createForSubscriptionId(subId) ?: baseTm
+                } else {
+                    baseTm
+                }
+                extractValidPlmn(tm?.simOperator) ?: extractValidPlmn(tm?.networkOperator)
+            }.getOrNull()
+        }
+
+        private fun probeDefaultDataPlmn(appCtx: Context): String {
+            val sysPlmn = probeSystemPlmnFast(appCtx)
+            if (!sysPlmn.isNullOrEmpty()) return sysPlmn
+
+            val shellCmd = """
+                sim_num=$(getprop gsm.sim.operator.numeric 2>/dev/null | tr -d ' \r\n')
+                op_num=$(getprop gsm.operator.numeric 2>/dev/null | tr -d ' \r\n')
+                c_isub=$(dumpsys isub 2>/dev/null | sed '/Local logs/,${'$'}d')
+                c_tel=$(dumpsys telephony.registry 2>/dev/null)
+                dsub=$(printf '%s\n' "${'$'}c_tel" | sed -n 's/.*mActiveDataSubId=\([0-9][0-9]*\).*/\1/p' | head -n 1)
+                [ -z "${'$'}dsub" ] && dsub=$(printf '%s\n' "${'$'}c_isub" | sed -n 's/.*defaultDataSubId=\([0-9][0-9]*\).*/\1/p' | head -n 1)
+                [ -z "${'$'}dsub" ] && dsub=$(settings get global multi_sim_data_call 2>/dev/null | tr -cd '0-9')
+                case "${'$'}dsub" in ""|0|2147483647) dsub="" ;; esac
+                slot=""
+                c_line=""
+                if [ -n "${'$'}dsub" ]; then
+                    c_line=$(printf '%s\n' "${'$'}c_isub" | grep -E "(^|[^A-Za-z0-9_])(id|subId)=${'$'}dsub([^0-9]|$)" | grep -E "simSlotIndex=[0-9]" | head -n 1)
+                    slot=$(printf '%s\n' "${'$'}c_line" | sed -n 's/.*simSlotIndex=\([0-9][0-9]*\).*/\1/p')
+                fi
+                [ -z "${'$'}slot" ] && slot=$(printf '%s\n' "${'$'}c_isub" | sed -n 's/.*defaultDataPhoneId=\([0-9][0-9]*\).*/\1/p' | head -n 1)
+                case "${'$'}slot" in
+                    0|1|2|3)
+                        slot_idx=$((slot + 1))
+                        s_plmn=$(printf '%s' "${'$'}sim_num" | cut -d',' -f"${'$'}slot_idx" | tr -cd '0-9')
+                        n_plmn=$(printf '%s' "${'$'}op_num" | cut -d',' -f"${'$'}slot_idx" | tr -cd '0-9')
+                        [ -n "${'$'}s_plmn" ] && [ "${'$'}s_plmn" != "00000" ] && [ "${'$'}s_plmn" != "000000" ] && echo "PLMN=${'$'}s_plmn" && exit 0
+                        [ -n "${'$'}n_plmn" ] && [ "${'$'}n_plmn" != "00000" ] && [ "${'$'}n_plmn" != "000000" ] && echo "PLMN=${'$'}n_plmn" && exit 0
+                        ;;
+                esac
+                if [ -n "${'$'}c_line" ]; then
+                    c_mcc=$(printf '%s\n' "${'$'}c_line" | sed -n 's/.*mcc=\([0-9][0-9]*\).*/\1/p')
+                    [ -z "${'$'}c_mcc" ] && c_mcc=$(printf '%s\n' "${'$'}c_line" | sed -n 's/.*mcc_string=\([0-9][0-9]*\).*/\1/p')
+                    c_mnc=$(printf '%s\n' "${'$'}c_line" | sed -n 's/.*mnc=\([0-9][0-9]*\).*/\1/p')
+                    [ -z "${'$'}c_mnc" ] && c_mnc=$(printf '%s\n' "${'$'}c_line" | sed -n 's/.*mnc_string=\([0-9][0-9]*\).*/\1/p')
+                    if [ "${'$'}{#c_mcc}" -eq 3 ] && [ "${'$'}c_mcc" != "000" ] && [ -n "${'$'}c_mnc" ] && [ "${'$'}{#c_mnc}" -le 3 ]; then
+                        [ ${'$'}{#c_mnc} -eq 1 ] && c_mnc="0${'$'}c_mnc"
+                        echo "PLMN=${'$'}c_mcc${'$'}c_mnc" && exit 0
+                    fi
+                fi
+                fallback=$(printf '%s\n' "${'$'}sim_num" | tr ',' '\n' | tr -cd '0-9\n' | grep -E '^460[0-9][0-9]$' | head -n 1)
+                [ -z "${'$'}fallback" ] && fallback=$(printf '%s\n' "${'$'}op_num" | tr ',' '\n' | tr -cd '0-9\n' | grep -E '^460[0-9][0-9]$' | head -n 1)
+                [ -z "${'$'}fallback" ] && fallback=$(printf '%s\n%s\n' "${'$'}sim_num" "${'$'}op_num" | tr ',' '\n' | tr -cd '0-9\n' | grep -E '^[0-9]{5,6}$' | grep -vx '00000' | grep -vx '000000' | head -n 1)
+                echo "PLMN=${'$'}fallback"
+            """.trimIndent()
+            val out = Shell.cmd(shellCmd).exec().out
+            val raw = out.firstOrNull { it.startsWith("PLMN=") }?.removePrefix("PLMN=").orEmpty()
+            return extractValidPlmn(raw).orEmpty()
+        }
+
+        private fun extractValidPlmn(raw: String?): String? {
+            if (raw.isNullOrBlank()) return null
+            val digits = raw.filter { it.isDigit() }
+            if (digits.length !in 5..6 || digits == "00000" || digits == "000000") return null
+            return digits
+        }
+
+        private fun mapPlmnToCarrier(plmn: String): Pair<String, String> {
+            return when (plmn) {
+                "46000", "46002", "46004", "46007", "46008" -> "mobile" to "中国移动"
+                "46001", "46006", "46009" -> "unicom" to "中国联通"
+                "46003", "46005", "46011" -> "telecom" to "中国电信"
+                "46015" -> "broadnet" to "中国广电"
+                "" -> "" to "移动数据"
+                else -> "other_$plmn" to "其他运营商 ($plmn)"
+            }
+        }
     }
 }

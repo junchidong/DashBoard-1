@@ -1,21 +1,10 @@
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="24dp"
     android:height="24dp"
+    android:tint="?attr/colorControlNormal"
     android:viewportWidth="24"
     android:viewportHeight="24">
     <path
-        android:fillColor="@android:color/transparent"
-        android:pathData="M12,21C16.971,21 21,16.971 21,12C21,7.029 16.971,3 12,3C7.029,3 3,7.029 3,12C3,16.971 7.029,21 12,21Z"
-        android:strokeColor="@color/hig_accent_primary"
-        android:strokeWidth="1.8" />
-    <path
-        android:fillColor="@android:color/transparent"
-        android:pathData="M12,3C14.6,5.8 15.8,8.8 15.8,12C15.8,15.2 14.6,18.2 12,21C9.4,18.2 8.2,15.2 8.2,12C8.2,8.8 9.4,5.8 12,3Z"
-        android:strokeColor="@color/hig_accent_primary"
-        android:strokeWidth="1.65" />
-    <path
-        android:fillColor="@android:color/transparent"
-        android:pathData="M3.8,9H20.2M3.8,15H20.2"
-        android:strokeColor="@color/hig_accent_primary"
-        android:strokeWidth="1.65" />
+        android:fillColor="@android:color/white"
+        android:pathData="M4,8h4L8,4L4,4v4zM10,20h4v-4h-4v4zM4,20h4v-4L4,16v4zM4,14h4v-4L4,10v4zM10,14h4v-4h-4v4zM16,4v4h4L20,4h-4zM10,8h4L14,4h-4v4zM16,14h4v-4h-4v4zM16,20h4v-4h-4v4z" />
 </vector>

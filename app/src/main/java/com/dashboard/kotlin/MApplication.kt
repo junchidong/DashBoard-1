@@ -22,5 +22,13 @@ class MApplication : Application() {
         internalCacheDir = applicationContext.cacheDir
         MMKV.initialize(applicationContext)
         KV = MMKV.defaultMMKV(MMKV.MULTI_PROCESS_MODE, null)
+        // 冷启动即刻在后台守护线程预热 Root Shell，与 UI 创建并行完成以缩短首帧探测耗时
+        Thread {
+            runCatching { RootShellHelper.ensureRootShell(forceVerify = false) }
+        }.apply {
+            name = "root-shell-prewarm"
+            isDaemon = true
+            start()
+        }
     }
 }

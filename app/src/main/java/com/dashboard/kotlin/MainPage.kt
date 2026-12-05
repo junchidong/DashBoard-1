@@ -18,7 +18,6 @@ import android.view.*
 import android.webkit.WebView
 import android.widget.*
 import androidx.core.content.res.ResourcesCompat
-import androidx.core.graphics.drawable.DrawableCompat
 import androidx.core.widget.TextViewCompat
 import androidx.core.widget.addTextChangedListener
 import androidx.fragment.app.Fragment
@@ -125,8 +124,7 @@ class MainPage : Fragment(), androidx.appcompat.widget.Toolbar.OnMenuItemClickLi
                 "-V" +
                 BuildConfig.VERSION_NAME.replace(Regex(".r.+$"), "")
         initTunBadgeStyle()
-        applyAdaptiveMainTheme()
-        refreshWebDashboardSubtitle()
+        applyLaunchSnapshot()
 
         binding.layoutToolbarTitle.setOnLongClickListener { v ->
             v.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
@@ -174,6 +172,7 @@ class MainPage : Fragment(), androidx.appcompat.widget.Toolbar.OnMenuItemClickLi
                     if (_binding == null) return@launch
                     val latestTun = withContext(Dispatchers.IO) { ClashConfig.tunEnabled }
                     if (_binding == null) return@launch
+                    KV.putBoolean(KEY_LAST_MAIN_TUN_ENABLED, latestTun)
                     updateTunBadge(latestTun)
 
                     val msg = when {
@@ -204,7 +203,7 @@ class MainPage : Fragment(), androidx.appcompat.widget.Toolbar.OnMenuItemClickLi
 
             val density = resources.displayMetrics.density
             val minPx = 6.5f * density
-            val maxPx = 11.2f * density
+            val maxPx = 11.5f * density
             val safeMarginPx = (2f * density).toInt()
             var lastAvailWidth = -1
 
@@ -214,8 +213,8 @@ class MainPage : Fragment(), androidx.appcompat.widget.Toolbar.OnMenuItemClickLi
                 lastAvailWidth = availWidth
 
                 val testPaint = TextPaint(paint)
-                val sample1 = "↑ 999.9MB/S ↓ 999.9MB/S"
-                val sample2 = "RES 999.99MB · CPU 999.9%"
+                val sample1 = "上传 999.9MB/S 下载 999.9MB/S"
+                val sample2 = "RES 999.99MB CPU 999.99%"
 
                 var low = minPx
                 var high = maxPx
@@ -317,15 +316,10 @@ class MainPage : Fragment(), androidx.appcompat.widget.Toolbar.OnMenuItemClickLi
         pager.setCurrentItem(savedIdx, false)
         cmdCtrl.setPageActive(savedIdx == 1)
         kernelCtrl.setPageActive(savedIdx == 2)
-        updatePagerDots(savedIdx)
-        binding.layoutPages.dot0.setOnClickListener { pager.setCurrentItem(0, true) }
-        binding.layoutPages.dot1.setOnClickListener { pager.setCurrentItem(1, true) }
-        binding.layoutPages.dot2.setOnClickListener { pager.setCurrentItem(2, true) }
 
         pager.onPageChanged = { pos ->
             cmdCtrl.setPageActive(pos == 1)
             kernelCtrl.setPageActive(pos == 2)
-            updatePagerDots(pos)
         }
         pager.onIdleStateChanged = { isIdle ->
             _pagerIdleFlow.value = isIdle
@@ -495,7 +489,12 @@ class MainPage : Fragment(), androidx.appcompat.widget.Toolbar.OnMenuItemClickLi
                     compactSpeed(CommandHelper.autoUnitForSpeed(jsonObject.optString("down")))
                 val res = CommandHelper.autoUnitForSize(jsonObject.optString("RES"))
                 val cpu = jsonObject.optString("CPU")
-                val formatted = "↑ $upText ↓ $downText\nRES $res · CPU $cpu"
+                val formatted = getString(R.string.netspeed_status_text).format(
+                    upText,
+                    downText,
+                    res,
+                    cpu
+                )
                 if (!_pagerIdleFlow.value) {
                     pendingResourceText = formatted
                 } else if (b.layoutButtons.resourcesStatusText.text?.toString() != formatted) {
@@ -519,82 +518,13 @@ class MainPage : Fragment(), androidx.appcompat.widget.Toolbar.OnMenuItemClickLi
         runningStatusScope = null
     }
 
-    private fun isDarkMode(): Boolean =
-        (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
-
-    private fun applyAdaptiveMainTheme() {
-        val b = _binding ?: return
-        val dark = isDarkMode()
-        val canvasColor = if (dark) 0xFF000000.toInt() else ResourcesCompat.getColor(resources, R.color.hig_bg_canvas, context?.theme)
-        val surfaceColor = if (dark) 0xFF1C1C1E.toInt() else ResourcesCompat.getColor(resources, R.color.hig_bg_surface, context?.theme)
-        val borderColor = if (dark) 0xFF38383A.toInt() else ResourcesCompat.getColor(resources, R.color.hig_border_subtle, context?.theme)
-        val primaryText = if (dark) 0xFFF5F5F7.toInt() else ResourcesCompat.getColor(resources, R.color.hig_text_primary, context?.theme)
-        val secondaryText = if (dark) 0xFF8E8E93.toInt() else ResourcesCompat.getColor(resources, R.color.hig_text_secondary, context?.theme)
-        val softIconBg = if (dark) 0xFF1E3A5F.toInt() else ResourcesCompat.getColor(resources, R.color.hig_accent_soft_bg, context?.theme)
-
-        b.mainPageRoot.setBackgroundColor(canvasColor)
-        b.tvToolbarTitle.setTextColor(primaryText)
-
-        // 确保顶栏菜单图标随系统深浅模式保持清晰对比度
-        val menu = b.mToolbar.menu
-        for (i in 0 until menu.size()) {
-            menu.getItem(i).icon?.mutate()?.let { DrawableCompat.setTint(it, primaryText) }
-        }
-        b.mToolbar.overflowIcon?.mutate()?.let { DrawableCompat.setTint(it, primaryText) }
-
-        val buttons = b.layoutButtons
-        val cards = listOf(buttons.menuWebDashboard, buttons.menuIpCheck, buttons.menuSpeedTest)
-        cards.forEach { card ->
-            card.setCardBackgroundColor(surfaceColor)
-            card.strokeColor = borderColor
-        }
-        val iconHolders = listOf(buttons.iconBgWebDashboard, buttons.iconBgIpCheck, buttons.iconBgSpeedTest)
-        iconHolders.forEach { holder ->
-            holder.background = GradientDrawable().apply {
-                shape = GradientDrawable.OVAL
-                setColor(softIconBg)
-            }
-        }
-        val titles = listOf(buttons.tvWebDashboardTitle, buttons.tvIpCheckTitle, buttons.tvSpeedTestTitle)
-        titles.forEach { it.setTextColor(primaryText) }
-        buttons.tvWebDashboardSubtitle.setTextColor(secondaryText)
-
-        val arrows = listOf(buttons.arrowWebDashboard, buttons.arrowIpCheck, buttons.arrowSpeedTest)
-        arrows.forEach { it.setColorFilter(secondaryText, PorterDuff.Mode.SRC_IN) }
-    }
-
-    private fun refreshWebDashboardSubtitle() {
-        _binding?.layoutButtons?.tvWebDashboardSubtitle?.text = ensureValidWebUI().name
-    }
-
-    private fun updatePagerDots(activeIndex: Int) {
-        val pagesBinding = _binding?.layoutPages ?: return
-        val dp = resources.displayMetrics.density
-        val activeColor = ResourcesCompat.getColor(resources, R.color.hig_accent_primary, context?.theme)
-        val inactiveColor = if (isDarkMode()) 0xFF48484A.toInt() else ResourcesCompat.getColor(resources, R.color.hig_dot_inactive, context?.theme)
-        val dots = listOf(pagesBinding.dot0, pagesBinding.dot1, pagesBinding.dot2)
-        dots.forEachIndexed { idx, dot ->
-            val isActive = idx == activeIndex
-            val lp = dot.layoutParams as LinearLayout.LayoutParams
-            lp.width = ((if (isActive) 14f else 6f) * dp).roundToInt()
-            lp.height = (6f * dp).roundToInt()
-            dot.layoutParams = lp
-            dot.background = GradientDrawable().apply {
-                shape = GradientDrawable.RECTANGLE
-                cornerRadius = 999f * dp
-                setColor(if (isActive) activeColor else inactiveColor)
-            }
-        }
-    }
-
     private fun initTunBadgeStyle() {
         val density = resources.displayMetrics.density
         val strokePx = (1f * density).roundToInt().coerceAtLeast(1)
-        val dark = isDarkMode()
-        val bgColor = if (dark) 0xFF2C2C2E.toInt() else ResourcesCompat.getColor(resources, R.color.hig_badge_neutral_bg, context?.theme)
-        val strokeColor = if (dark) 0xFF3A3A3C.toInt() else ResourcesCompat.getColor(resources, R.color.hig_badge_neutral_stroke, context?.theme)
-        val textColor = if (dark) 0xFFAEAEB2.toInt() else ResourcesCompat.getColor(resources, R.color.hig_badge_neutral_text, context?.theme)
-
+        val dark = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+        val bgColor = if (dark) 0xFF2C2C2E.toInt() else 0xFFEBEBF0.toInt()
+        val strokeColor = if (dark) 0xFF3A3A3C.toInt() else 0xFFE5E5EA.toInt()
+        val textColor = if (dark) 0xFFAEAEB2.toInt() else 0xFF48484A.toInt()
         binding.tvTunBadge.setTextColor(textColor)
         binding.tvTunBadge.background = GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
@@ -605,23 +535,109 @@ class MainPage : Fragment(), androidx.appcompat.widget.Toolbar.OnMenuItemClickLi
     }
 
     private fun updateTunBadge(tunEnabled: Boolean) {
-        // TUN 与 TPROXY 模式保持完全一致的中性浅灰胶囊风格与常显展示
         binding.tvTunBadge.visibility = View.VISIBLE
         binding.tvTunBadge.text = if (tunEnabled) "TUN" else "TPROXY"
+    }
+
+    /**
+     * 按目标状态统一渲染主页首张状态卡，供首帧 MMKV 快照直出与实时状态切换共用
+     */
+    private fun renderCardStateUI(state: MainCardState) {
+        val buttons = _binding?.layoutButtons ?: return
+        buttons.run {
+            when (state) {
+                MainCardState.NoRoot -> {
+                    clashStatus.isClickable = true
+                    clashStatus.setCardBackgroundColor(
+                        ResourcesCompat.getColor(resources, R.color.error, context?.theme)
+                    )
+                    clashStatusIcon.setImageDrawable(
+                        ResourcesCompat.getDrawable(
+                            resources,
+                            R.drawable.ic_service_not_running,
+                            context?.theme
+                        )
+                    )
+                    clashStatusText.text = getString(R.string.sui_disable)
+                    resourcesStatusText.visibility = View.GONE
+                }
+                MainCardState.CmdRunning -> {
+                    clashStatus.isClickable = false
+                    clashStatus.setCardBackgroundColor(
+                        ResourcesCompat.getColor(resources, R.color.gray, context?.theme)
+                    )
+                    clashStatusIcon.setImageDrawable(
+                        ResourcesCompat.getDrawable(
+                            resources,
+                            R.drawable.ic_refresh,
+                            context?.theme
+                        )
+                    )
+                    clashStatusText.text = getString(R.string.clash_charging)
+                    resourcesStatusText.visibility = View.INVISIBLE
+                }
+                MainCardState.Running -> {
+                    clashStatus.isClickable = true
+                    clashStatus.setCardBackgroundColor(
+                        ResourcesCompat.getColor(resources, R.color.colorPrimary, context?.theme)
+                    )
+                    clashStatusIcon.setImageDrawable(
+                        ResourcesCompat.getDrawable(
+                            resources,
+                            R.drawable.ic_activited,
+                            context?.theme
+                        )
+                    )
+                    clashStatusText.text = getString(R.string.clash_enable)
+                    resourcesStatusText.visibility = View.VISIBLE
+                }
+                MainCardState.Stop -> {
+                    clashStatus.isClickable = true
+                    clashStatus.setCardBackgroundColor(
+                        ResourcesCompat.getColor(resources, R.color.gray, context?.theme)
+                    )
+                    clashStatusIcon.setImageDrawable(
+                        ResourcesCompat.getDrawable(
+                            resources,
+                            R.drawable.ic_service_not_running,
+                            context?.theme
+                        )
+                    )
+                    clashStatusText.text = getString(R.string.clash_disable)
+                    resourcesStatusText.visibility = View.INVISIBLE
+                }
+            }
+        }
+    }
+
+    /**
+     * 首帧渲染前同步回填 MMKV 记录的稳态快照，彻底消除冷启动白卡/灰卡闪变过程
+     */
+    private fun applyLaunchSnapshot() {
+        if (KV.containsKey(KEY_LAST_MAIN_TUN_ENABLED)) {
+            updateTunBadge(KV.getBoolean(KEY_LAST_MAIN_TUN_ENABLED, false))
+        }
+        val savedName = KV.getString(KEY_LAST_MAIN_CARD_STATE, null)
+        val initialState = MainCardState.entries.firstOrNull { it.name == savedName }
+            ?: MainCardState.Stop
+        renderCardStateUI(initialState)
+        if (initialState == MainCardState.Running) {
+            binding.layoutButtons.resourcesStatusText.visibility = View.INVISIBLE
+        }
     }
 
     override fun onResume() {
         _pagerIdleFlow.value = true
         super.onResume()
         Log.d("onResume", "MainPageResume")
-        refreshWebDashboardSubtitle()
 
         runningStatusScope?.cancel()
         runningStatusScope = viewLifecycleOwner.lifecycleScope.launch {
             var lastTunEnabled: Boolean? = null
             var lastTunCheckEpoch = -1L
             var lastViewPage: Int? = null
-            var needForceVerifyRoot = true
+            var needForceVerifyRoot = hasRootAccess
+            var wifiPrefetchTriggered = false
 
             while (isActive) {
                 if (lastCardState != null && !_pagerIdleFlow.value) {
@@ -640,22 +656,9 @@ class MainPage : Fragment(), androidx.appcompat.widget.Toolbar.OnMenuItemClickLi
                     hasRootAccess = false
                     if (lastCardState != MainCardState.NoRoot) {
                         lastCardState = MainCardState.NoRoot
+                        KV.putString(KEY_LAST_MAIN_CARD_STATE, MainCardState.NoRoot.name)
                         stopStatusScope()
-                        binding.layoutButtons.run {
-                            clashStatus.isClickable = true
-                            clashStatus.setCardBackgroundColor(
-                                ResourcesCompat.getColor(resources, R.color.hig_hero_error, context?.theme)
-                            )
-                            clashStatusIcon.setImageDrawable(
-                                ResourcesCompat.getDrawable(
-                                    resources,
-                                    R.drawable.ic_main_status_stop,
-                                    context?.theme
-                                )
-                            )
-                            clashStatusText.text = getString(R.string.sui_disable)
-                            resourcesStatusText.visibility = View.GONE
-                        }
+                        renderCardStateUI(MainCardState.NoRoot)
                     }
                     withTimeoutOrNull(3000L) {
                         rootRetrySignal.first()
@@ -683,6 +686,7 @@ class MainPage : Fragment(), androidx.appcompat.widget.Toolbar.OnMenuItemClickLi
                     lastTunCheckEpoch = seenEpoch
                     if (lastTunEnabled != tunEnabled && _binding != null) {
                         lastTunEnabled = tunEnabled
+                        KV.putBoolean(KEY_LAST_MAIN_TUN_ENABLED, tunEnabled)
                         updateTunBadge(tunEnabled)
                     }
                 }
@@ -691,6 +695,13 @@ class MainPage : Fragment(), androidx.appcompat.widget.Toolbar.OnMenuItemClickLi
                     ClashStatus.Status.CmdRunning -> MainCardState.CmdRunning
                     ClashStatus.Status.Running -> MainCardState.Running
                     ClashStatus.Status.Stop -> MainCardState.Stop
+                }
+
+                if (!wifiPrefetchTriggered) {
+                    wifiPrefetchTriggered = true
+                    context?.applicationContext?.let { appCtx ->
+                        WifiConfPage.prefetchAsync(appCtx)
+                    }
                 }
 
                 if (lastCardState == nextCardState) {
@@ -705,41 +716,15 @@ class MainPage : Fragment(), androidx.appcompat.widget.Toolbar.OnMenuItemClickLi
                 }
 
                 lastCardState = nextCardState
+                if (nextCardState != MainCardState.CmdRunning) {
+                    KV.putString(KEY_LAST_MAIN_CARD_STATE, nextCardState.name)
+                }
 
-                binding.layoutButtons.run {
-                    clashStatus.isClickable = status != ClashStatus.Status.CmdRunning
-                    if (status == ClashStatus.Status.Running) {
-                        resourcesStatusText.visibility = View.VISIBLE
-                        startStatusScope()
-                    } else {
-                        resourcesStatusText.visibility = View.INVISIBLE
-                        stopStatusScope()
-                    }
-                    clashStatus.setCardBackgroundColor(
-                        ResourcesCompat.getColor(
-                            resources,
-                            when (status) {
-                                ClashStatus.Status.Running -> R.color.hig_hero_running
-                                ClashStatus.Status.CmdRunning -> R.color.hig_hero_busy
-                                ClashStatus.Status.Stop -> R.color.hig_hero_stop
-                            }, context?.theme
-                        )
-                    )
-                    clashStatusIcon.setImageDrawable(
-                        ResourcesCompat.getDrawable(
-                            resources,
-                            when (status) {
-                                ClashStatus.Status.CmdRunning -> R.drawable.ic_main_status_busy
-                                ClashStatus.Status.Running -> R.drawable.ic_main_status_running
-                                ClashStatus.Status.Stop -> R.drawable.ic_main_status_stop
-                            }, context?.theme
-                        )
-                    )
-                    clashStatusText.text = when (status) {
-                        ClashStatus.Status.CmdRunning -> getString(R.string.clash_charging)
-                        ClashStatus.Status.Running -> getString(R.string.clash_enable)
-                        ClashStatus.Status.Stop -> getString(R.string.clash_disable)
-                    }
+                renderCardStateUI(nextCardState)
+                if (status == ClashStatus.Status.Running) {
+                    startStatusScope()
+                } else {
+                    stopStatusScope()
                 }
                 if (status == ClashStatus.Status.CmdRunning) {
                     autoReturnJob?.cancel()
@@ -1092,7 +1077,6 @@ class MainPage : Fragment(), androidx.appcompat.widget.Toolbar.OnMenuItemClickLi
                     val chosen = items[index]
                     selectedWebUI = chosen
                     KV.putString("DB_NAME", chosen.name)
-                    refreshWebDashboardSubtitle()
                     editOther.visibility = if (chosen == WebUI.Other) {
                         View.VISIBLE
                     } else {
@@ -1167,6 +1151,9 @@ class MainPage : Fragment(), androidx.appcompat.widget.Toolbar.OnMenuItemClickLi
     }
 
     companion object {
+        private const val KEY_LAST_MAIN_CARD_STATE = "LAST_MAIN_CARD_STATE"
+        private const val KEY_LAST_MAIN_TUN_ENABLED = "LAST_MAIN_TUN_ENABLED"
+
         @Volatile
         private var webViewPrewarmed = false
     }

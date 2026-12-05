@@ -51,38 +51,4 @@
         <item name="android:textSize">18sp</item>
     </style>
 
-    <!-- 仅用于主页重构的独立样式，不干扰原版 IP 检查与测速页面 -->
-    <style name="HigToolbarTheme" parent="ThemeOverlay.AppCompat.DayNight.ActionBar">
-        <item name="colorControlNormal">@color/hig_text_primary</item>
-        <item name="android:textColorPrimary">@color/hig_text_primary</item>
-    </style>
-
-    <style name="HigMainCard" parent="Widget.MaterialComponents.CardView">
-        <item name="android:clickable">true</item>
-        <item name="android:focusable">true</item>
-        <item name="android:layout_width">match_parent</item>
-        <item name="android:layout_height">wrap_content</item>
-        <item name="android:layout_marginTop">5dp</item>
-        <item name="android:layout_marginBottom">5dp</item>
-        <item name="android:layout_marginStart">18dp</item>
-        <item name="android:layout_marginEnd">18dp</item>
-        <item name="cardBackgroundColor">@color/hig_bg_surface</item>
-        <item name="cardCornerRadius">16dp</item>
-        <item name="cardElevation">0dp</item>
-        <item name="strokeColor">@color/hig_border_subtle</item>
-        <item name="strokeWidth">1dp</item>
-    </style>
-
-    <style name="HigMainCardText">
-        <item name="android:layout_width">0dp</item>
-        <item name="android:layout_height">wrap_content</item>
-        <item name="android:layout_weight">1</item>
-        <item name="android:layout_marginStart">14dp</item>
-        <item name="android:textColor">@color/hig_text_primary</item>
-        <item name="android:textSize">16.5sp</item>
-        <item name="android:textStyle">normal</item>
-        <item name="android:maxLines">1</item>
-        <item name="android:ellipsize">end</item>
-    </style>
-
 </resources>
