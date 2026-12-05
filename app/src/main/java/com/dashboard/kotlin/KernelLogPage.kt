@@ -1,6 +1,5 @@
 package com.dashboard.kotlin
 
-import android.content.Context
 import android.graphics.Typeface
 import android.text.SpannableStringBuilder
 import android.text.Spanned
@@ -9,7 +8,6 @@ import android.text.style.StyleSpan
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
-import androidx.core.content.ContextCompat
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.dashboard.kotlin.clashhelper.ClashConfig
@@ -37,7 +35,6 @@ import okhttp3.Response
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
 import org.json.JSONObject
-import java.util.Locale
 import java.util.concurrent.TimeUnit
 
 @OptIn(DelicateCoroutinesApi::class)
@@ -46,12 +43,11 @@ class KernelLogController(
     private val scope: CoroutineScope,
     private val pagerIdleFlow: StateFlow<Boolean>
 ) {
-    private val ctx: Context = parent.context
-    private val binding = FragmentLogBinding.inflate(LayoutInflater.from(ctx), parent, false)
+    private val binding = FragmentLogBinding.inflate(LayoutInflater.from(parent.context), parent, false)
     val rootView: View get() = binding.root
 
     private val logAdapter = DirectLogAdapter()
-    private val logLayoutManager = LinearLayoutManager(ctx).apply {
+    private val logLayoutManager = LinearLayoutManager(parent.context).apply {
         isItemPrefetchEnabled = true
         initialPrefetchItemCount = 8
     }
@@ -62,7 +58,6 @@ class KernelLogController(
         .build()
 
     private val pendingLock = Any()
-    private val historyNewestFirst = ArrayDeque<RawKernelEntry>(MAX_LENGTH)
     private val pendingNewestFirst = ArrayDeque<LogLineItem>(MAX_LENGTH)
     private var nextLogId = 1L
 
@@ -74,25 +69,11 @@ class KernelLogController(
     private val isPageActiveFlow = MutableStateFlow(false)
     private val flushSignal = Channel<Unit>(Channel.CONFLATED)
 
-    private var lastNightFlag: Boolean = UiKit.isDarkMode(ctx)
-    private var levelColors: Map<String, Int> = resolveLevelColors(ctx)
-
-    @Volatile
-    private var filterQuery: String = ""
-    @Volatile
-    private var autoFollowPref = true
     @Volatile
     private var autoStickTop = true
     private var userDragging = false
     @Volatile
     private var destroyed = false
-
-    private data class RawKernelEntry(
-        val id: Long,
-        val type: String,
-        val payload: String,
-        val raw: String
-    )
 
     init {
         binding.logRecycler.apply {
@@ -106,7 +87,7 @@ class KernelLogController(
                     when (newState) {
                         RecyclerView.SCROLL_STATE_DRAGGING -> userDragging = true
                         RecyclerView.SCROLL_STATE_IDLE -> {
-                            if (autoFollowPref && !recyclerView.canScrollVertically(-1)) {
+                            if (!recyclerView.canScrollVertically(-1)) {
                                 autoStickTop = true
                             }
                             userDragging = false
@@ -116,7 +97,7 @@ class KernelLogController(
 
                 override fun onScrolled(recyclerView: RecyclerView, dx: Int, dy: Int) {
                     if (userDragging && dy != 0) {
-                        autoStickTop = autoFollowPref && !recyclerView.canScrollVertically(-1)
+                        autoStickTop = !recyclerView.canScrollVertically(-1)
                     }
                 }
             })
@@ -127,51 +108,6 @@ class KernelLogController(
         isPageActiveFlow.value = active
         if (active) {
             flushSignal.trySend(Unit)
-        }
-    }
-
-    fun setAutoFollow(enabled: Boolean) {
-        autoFollowPref = enabled
-        autoStickTop = enabled
-        if (enabled && logAdapter.itemCount > 0) {
-            logLayoutManager.scrollToPositionWithOffset(0, 0)
-        }
-    }
-
-    fun setFilterQuery(query: String) {
-        val next = query.trim()
-        if (filterQuery == next) return
-        filterQuery = next
-        rebuildVisibleHistory()
-    }
-
-    fun refreshThemeColors() {
-        val curNight = UiKit.isDarkMode(ctx)
-        if (curNight != lastNightFlag) {
-            lastNightFlag = curNight
-            levelColors = resolveLevelColors(ctx)
-            rebuildVisibleHistory()
-        }
-    }
-
-    private fun rebuildVisibleHistory() {
-        if (destroyed) return
-        val qLower = filterQuery.lowercase(Locale.ROOT)
-        val snapshot = synchronized(pendingLock) {
-            historyNewestFirst.toList()
-        }
-        val items = ArrayList<LogLineItem>(snapshot.size)
-        for (entry in snapshot) {
-            if (qLower.isEmpty() ||
-                entry.type.lowercase(Locale.ROOT).contains(qLower) ||
-                entry.payload.lowercase(Locale.ROOT).contains(qLower)
-            ) {
-                items.add(formatEntry(entry))
-            }
-        }
-        logAdapter.replaceAll(items)
-        if (autoStickTop && items.isNotEmpty()) {
-            logLayoutManager.scrollToPositionWithOffset(0, 0)
         }
     }
 
@@ -323,33 +259,22 @@ class KernelLogController(
     private suspend fun consumeLogs(channel: Channel<String>) {
         while (true) {
             val first = channel.receiveCatching().getOrNull() ?: break
-            val parsedBatch = ArrayList<RawKernelEntry>(16)
-            parsedBatch.add(parseRawEntry(first))
+            val parsedBatch = ArrayList<LogLineItem>(16)
+            parsedBatch.add(parseLogItem(first))
 
             var drained = 0
             while (drained < MAX_BATCH_DRAIN) {
                 val next = channel.tryReceive().getOrNull() ?: break
-                parsedBatch.add(parseRawEntry(next))
+                parsedBatch.add(parseLogItem(next))
                 drained++
             }
 
-            val qLower = filterQuery.lowercase(Locale.ROOT)
             synchronized(pendingLock) {
-                for (entry in parsedBatch) {
-                    if (historyNewestFirst.size >= MAX_LENGTH) {
-                        historyNewestFirst.removeLast()
+                for (item in parsedBatch) {
+                    if (pendingNewestFirst.size >= MAX_LENGTH) {
+                        pendingNewestFirst.removeLast()
                     }
-                    historyNewestFirst.addFirst(entry)
-
-                    if (qLower.isEmpty() ||
-                        entry.type.lowercase(Locale.ROOT).contains(qLower) ||
-                        entry.payload.lowercase(Locale.ROOT).contains(qLower)
-                    ) {
-                        if (pendingNewestFirst.size >= MAX_LENGTH) {
-                            pendingNewestFirst.removeLast()
-                        }
-                        pendingNewestFirst.addFirst(formatEntry(entry))
-                    }
+                    pendingNewestFirst.addFirst(item)
                 }
             }
             flushSignal.trySend(Unit)
@@ -365,7 +290,10 @@ class KernelLogController(
         list
     }
 
-    private fun parseRawEntry(rawLog: String): RawKernelEntry {
+    /**
+     * 使用 org.json.JSONObject 零反射解析，彻底免疫 Release R8 混淆并自动解码 \u003e -> '>'
+     */
+    private fun parseLogItem(rawLog: String): LogLineItem {
         val obj = runCatching { JSONObject(rawLog) }.getOrNull()
         val type = obj?.optString("type")?.takeIf { it.isNotBlank() } ?: "error"
         val payload = if (obj != null && obj.has("payload") && !obj.isNull("payload")) {
@@ -373,18 +301,16 @@ class KernelLogController(
         } else {
             rawLog
         }
-        return RawKernelEntry(id = nextLogId++, type = type, payload = payload, raw = rawLog)
-    }
+        val color = levelToColor[type] ?: COLOR_INFO
 
-    private fun formatEntry(entry: RawKernelEntry): LogLineItem {
-        val color = levelColors[entry.type] ?: levelColors["info"] ?: ContextCompat.getColor(ctx, R.color.log_info)
         val sb = SpannableStringBuilder()
-        sb.append(entry.type)
-        sb.setSpan(ForegroundColorSpan(color), 0, entry.type.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-        sb.setSpan(StyleSpan(Typeface.BOLD), 0, entry.type.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        sb.append(type)
+        sb.setSpan(ForegroundColorSpan(color), 0, type.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        sb.setSpan(StyleSpan(Typeface.BOLD), 0, type.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         sb.append('\u00A0')
-        sb.append(entry.payload)
-        return LogLineItem(id = entry.id, raw = entry.raw, formatted = sb)
+        sb.append(payload)
+
+        return LogLineItem(id = nextLogId++, raw = rawLog, formatted = sb)
     }
 
     companion object {
@@ -395,11 +321,16 @@ class KernelLogController(
         private const val BG_SYNC_INTERVAL_MS = 1000L
         private const val RECONNECT_DELAY_MS = 1500L
 
-        private fun resolveLevelColors(context: Context): Map<String, Int> = mapOf(
-            "info" to ContextCompat.getColor(context, R.color.log_info),
-            "warning" to ContextCompat.getColor(context, R.color.log_warn),
-            "error" to ContextCompat.getColor(context, R.color.log_error),
-            "debug" to ContextCompat.getColor(context, R.color.log_debug)
+        private const val COLOR_INFO = 0xFF58C3F2.toInt()
+        private const val COLOR_WARN = 0xFFCC5ABB.toInt()
+        private const val COLOR_ERR = 0xFFC11C1C.toInt()
+        private const val COLOR_DEBUG = 0xFF389D3D.toInt()
+
+        private val levelToColor = mapOf(
+            "info" to COLOR_INFO,
+            "warning" to COLOR_WARN,
+            "error" to COLOR_ERR,
+            "debug" to COLOR_DEBUG,
         )
     }
 }

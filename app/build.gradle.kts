@@ -11,28 +11,16 @@ plugins {
 val upstreamCommitCount = System.getenv("UPSTREAM_COMMIT_COUNT")?.trim()?.toIntOrNull()
 val upstreamHash = System.getenv("UPSTREAM_HASH")?.trim()?.takeIf { it.isNotEmpty() }
 
-val hasGitRepo = rootProject.file(".git").exists()
-
 val gitCommitCountProvider: Provider<Int> by extra(
-    when {
-        upstreamCommitCount != null -> providers.provider { upstreamCommitCount }
-        hasGitRepo -> providers.exec {
-            commandLine("git", "rev-list", "HEAD", "--count")
-        }.standardOutput.asText.map { it.trim().toIntOrNull() ?: 222 }
-        // 源码包脱离 Git 仓库直接构建时，默认保持原始版本计数 222
-        else -> providers.provider { 222 }
-    }
+    upstreamCommitCount?.let { providers.provider { it } } ?: providers.exec {
+        commandLine("git", "rev-list", "HEAD", "--count")
+    }.standardOutput.asText.map { it.trim().toIntOrNull() ?: 0 }
 )
 
 val gitHashProvider: Provider<String> by extra(
-    when {
-        upstreamHash != null -> providers.provider { upstreamHash }
-        hasGitRepo -> providers.exec {
-            commandLine("git", "rev-parse", "--verify", "--short", "HEAD")
-        }.standardOutput.asText.map { it.trim() }
-        // 源码包脱离 Git 仓库直接构建时，默认保持原始提交哈希 f1f6491
-        else -> providers.provider { "f1f6491" }
-    }
+    upstreamHash?.let { providers.provider { it } } ?: providers.exec {
+        commandLine("git", "rev-parse", "--verify", "--short", "HEAD")
+    }.standardOutput.asText.map { it.trim() }
 )
 
 android {

@@ -1,27 +1,34 @@
-<?xml version="1.0" encoding="utf-8"?>
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="24dp"
     android:height="24dp"
     android:viewportWidth="24"
     android:viewportHeight="24">
+    <!-- 四个角落节点圆环 -->
     <path
-        android:fillColor="#00000000"
-        android:pathData="M12,10a2,2 0,1 0,0 4a2,2 0,1 0,0 -4z"
-        android:strokeColor="@color/accent_primary"
-        android:strokeLineCap="round"
-        android:strokeLineJoin="round"
+        android:fillColor="@android:color/transparent"
+        android:pathData="M6,6m-2.2,0a2.2,2.2 0,1 0,4.4 0a2.2,2.2 0,1 0,-4.4 0"
+        android:strokeColor="@color/hig_accent_primary"
         android:strokeWidth="1.8" />
     <path
-        android:fillColor="#00000000"
-        android:pathData="M6,5a2,2 0,1 0,0 4a2,2 0,1 0,0 -4zM18,5a2,2 0,1 0,0 4a2,2 0,1 0,0 -4zM6,15a2,2 0,1 0,0 4a2,2 0,1 0,0 -4zM18,15a2,2 0,1 0,0 4a2,2 0,1 0,0 -4z"
-        android:strokeColor="@color/accent_primary"
-        android:strokeLineCap="round"
-        android:strokeLineJoin="round"
-        android:strokeWidth="1.7" />
+        android:fillColor="@android:color/transparent"
+        android:pathData="M18,6m-2.2,0a2.2,2.2 0,1 0,4.4 0a2.2,2.2 0,1 0,-4.4 0"
+        android:strokeColor="@color/hig_accent_primary"
+        android:strokeWidth="1.8" />
     <path
-        android:fillColor="#00000000"
-        android:pathData="M7.6,8.2l2.8,2.6M16.4,8.2l-2.8,2.6M7.6,15.8l2.8,-2.6M16.4,15.8l-2.8,-2.6"
-        android:strokeColor="@color/accent_primary"
+        android:fillColor="@android:color/transparent"
+        android:pathData="M6,18m-2.2,0a2.2,2.2 0,1 0,4.4 0a2.2,2.2 0,1 0,-4.4 0"
+        android:strokeColor="@color/hig_accent_primary"
+        android:strokeWidth="1.8" />
+    <path
+        android:fillColor="@android:color/transparent"
+        android:pathData="M18,18m-2.2,0a2.2,2.2 0,1 0,4.4 0a2.2,2.2 0,1 0,-4.4 0"
+        android:strokeColor="@color/hig_accent_primary"
+        android:strokeWidth="1.8" />
+    <!-- 交叉路由连接线 -->
+    <path
+        android:fillColor="@android:color/transparent"
+        android:pathData="M7.6,7.6L16.4,16.4M16.4,7.6L7.6,16.4"
+        android:strokeColor="@color/hig_accent_primary"
         android:strokeLineCap="round"
-        android:strokeWidth="1.6" />
+        android:strokeWidth="1.75" />
 </vector>

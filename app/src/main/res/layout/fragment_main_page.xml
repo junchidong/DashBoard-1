@@ -2,25 +2,27 @@
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     xmlns:tools="http://schemas.android.com/tools"
+    android:id="@+id/main_page_root"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@color/bg_canvas"
+    android:background="@color/hig_bg_canvas"
     android:orientation="vertical"
     tools:context=".MainPage">
 
     <androidx.appcompat.widget.LinearLayoutCompat
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginBottom="10dp"
         android:orientation="vertical">
 
         <androidx.appcompat.widget.Toolbar
             android:id="@+id/mToolbar"
             android:layout_width="match_parent"
             android:layout_height="?attr/actionBarSize"
-            android:theme="@style/DashToolbarTheme"
+            android:paddingStart="6dp"
+            android:paddingEnd="6dp"
+            android:theme="@style/ThemeOverlay.AppCompat.DayNight.ActionBar"
             app:menu="@menu/main_menu"
-            app:popupTheme="@style/DashToolbarPopupTheme">
+            app:popupTheme="@style/ThemeOverlay.AppCompat.DayNight">
 
             <LinearLayout
                 android:id="@+id/layout_toolbar_title"
@@ -33,10 +35,9 @@
                 android:foreground="@null"
                 android:gravity="center_vertical"
                 android:longClickable="true"
-                android:minHeight="48dp"
                 android:orientation="horizontal"
                 android:paddingTop="4dp"
-                android:paddingEnd="8dp"
+                android:paddingEnd="6dp"
                 android:paddingBottom="4dp">
 
                 <TextView
@@ -45,10 +46,11 @@
                     android:layout_height="wrap_content"
                     android:ellipsize="end"
                     android:includeFontPadding="false"
+                    android:letterSpacing="-0.01"
                     android:maxLines="1"
                     android:singleLine="true"
                     android:text="@string/app_name"
-                    android:textColor="@color/text_primary"
+                    android:textColor="@color/hig_text_primary"
                     android:textSize="20sp"
                     android:textStyle="bold" />
 
@@ -60,16 +62,16 @@
                     android:layout_marginStart="8dp"
                     android:gravity="center"
                     android:includeFontPadding="false"
+                    android:letterSpacing="0.03"
                     android:paddingStart="9dp"
-                    android:paddingTop="3dp"
+                    android:paddingTop="2.5dp"
                     android:paddingEnd="9dp"
-                    android:paddingBottom="3dp"
-                    android:text="TUN"
-                    android:textColor="@color/accent_soft_text"
-                    android:textSize="11sp"
+                    android:paddingBottom="2.5dp"
+                    android:text="TPROXY"
+                    android:textColor="@color/hig_badge_neutral_text"
+                    android:textSize="10.5sp"
                     android:textStyle="bold"
-                    android:visibility="gone"
-                    tools:visibility="visible" />
+                    android:visibility="visible" />
             </LinearLayout>
         </androidx.appcompat.widget.Toolbar>
 
@@ -84,8 +86,8 @@
         layout="@layout/fragment_main_pages"
         android:layout_width="match_parent"
         android:layout_height="0dp"
-        android:layout_marginTop="10dp"
-        android:layout_marginBottom="10dp"
-        android:layout_weight="1" />
+        android:layout_weight="1"
+        android:layout_marginTop="8dp"
+        android:layout_marginBottom="4dp" />
 
 </LinearLayout>

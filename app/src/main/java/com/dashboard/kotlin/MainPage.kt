@@ -2,6 +2,7 @@ package com.dashboard.kotlin
 
 import android.annotation.SuppressLint
 import android.app.AlertDialog
+import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.PorterDuff
 import android.graphics.Typeface
@@ -13,24 +14,11 @@ import android.os.Looper
 import android.text.TextPaint
 import android.util.Log
 import android.util.TypedValue
-import android.view.Gravity
-import android.view.HapticFeedbackConstants
-import android.view.LayoutInflater
-import android.view.MenuItem
-import android.view.View
-import android.view.ViewGroup
+import android.view.*
 import android.webkit.WebView
-import android.widget.AdapterView
-import android.widget.ArrayAdapter
-import android.widget.EditText
-import android.widget.FrameLayout
-import android.widget.ImageButton
-import android.widget.LinearLayout
-import android.widget.ImageView
-import android.widget.Spinner
-import android.widget.TextView
-import android.widget.Toast
-import androidx.core.content.ContextCompat
+import android.widget.*
+import androidx.core.content.res.ResourcesCompat
+import androidx.core.graphics.drawable.DrawableCompat
 import androidx.core.widget.TextViewCompat
 import androidx.core.widget.addTextChangedListener
 import androidx.fragment.app.Fragment
@@ -43,22 +31,16 @@ import com.dashboard.kotlin.clashhelper.CommandHelper
 import com.dashboard.kotlin.clashhelper.RootShellHelper
 import com.dashboard.kotlin.clashhelper.WebUI
 import com.dashboard.kotlin.databinding.FragmentMainPageBinding
-import kotlinx.coroutines.DelicateCoroutinesApi
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.isActive
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
 import java.util.Locale
 import kotlin.math.abs
+import kotlin.math.roundToInt
 
 @DelicateCoroutinesApi
 class MainPage : Fragment(), androidx.appcompat.widget.Toolbar.OnMenuItemClickListener,
@@ -142,9 +124,10 @@ class MainPage : Fragment(), androidx.appcompat.widget.Toolbar.OnMenuItemClickLi
         binding.tvToolbarTitle.text = getString(R.string.app_name) +
                 "-V" +
                 BuildConfig.VERSION_NAME.replace(Regex(".r.+$"), "")
-        refreshSelectedWebUiHint()
+        initTunBadgeStyle()
+        applyAdaptiveMainTheme()
+        refreshWebDashboardSubtitle()
 
-        // 长按标题与模式胶囊，支持原位一键切换 TUN / TPROXY
         binding.layoutToolbarTitle.setOnLongClickListener { v ->
             v.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
             if (!hasRootAccess) {
@@ -207,7 +190,7 @@ class MainPage : Fragment(), androidx.appcompat.widget.Toolbar.OnMenuItemClickLi
             true
         }
 
-        // 等宽数字 + 根据实际可用宽度一次性锁定不折行的清晰字号
+        // 按每台手机实际可用宽度，一次性计算最大不折行字号并锁定
         binding.layoutButtons.resourcesStatusText.apply {
             TextViewCompat.setAutoSizeTextTypeWithDefaults(
                 this,
@@ -216,12 +199,12 @@ class MainPage : Fragment(), androidx.appcompat.widget.Toolbar.OnMenuItemClickLi
             maxLines = 2
             includeFontPadding = false
             fontFeatureSettings = "tnum"
-            letterSpacing = -0.01f
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            letterSpacing = -0.02f
+            setTextSize(TypedValue.COMPLEX_UNIT_DIP, 10f)
 
             val density = resources.displayMetrics.density
-            val minPx = 9.5f * density
-            val maxPx = 12.5f * density
+            val minPx = 6.5f * density
+            val maxPx = 11.2f * density
             val safeMarginPx = (2f * density).toInt()
             var lastAvailWidth = -1
 
@@ -231,8 +214,8 @@ class MainPage : Fragment(), androidx.appcompat.widget.Toolbar.OnMenuItemClickLi
                 lastAvailWidth = availWidth
 
                 val testPaint = TextPaint(paint)
-                val sample1 = "↑ 999.9MB/s  ↓ 999.9MB/s"
-                val sample2 = "RES 999.99MB · CPU 999.99%"
+                val sample1 = "↑ 999.9MB/S ↓ 999.9MB/S"
+                val sample2 = "RES 999.99MB · CPU 999.9%"
 
                 var low = minPx
                 var high = maxPx
@@ -295,7 +278,6 @@ class MainPage : Fragment(), androidx.appcompat.widget.Toolbar.OnMenuItemClickLi
                 }
             }
             menuIpCheck.setOnLongClickListener {
-                it.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
                 runCatching {
                     it.findNavController().navigate(R.id.action_mainPage_to_packagesConfPage)
                 }
@@ -313,7 +295,6 @@ class MainPage : Fragment(), androidx.appcompat.widget.Toolbar.OnMenuItemClickLi
                 }
             }
             menuSpeedTest.setOnLongClickListener {
-                it.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
                 runCatching {
                     it.findNavController().navigate(R.id.action_mainPage_to_wifiConfPage)
                 }
@@ -334,9 +315,12 @@ class MainPage : Fragment(), androidx.appcompat.widget.Toolbar.OnMenuItemClickLi
 
         pager.setPages(emptyPage, cmdCtrl.rootView, kernelCtrl.rootView)
         pager.setCurrentItem(savedIdx, false)
-        updatePagerDots(savedIdx)
         cmdCtrl.setPageActive(savedIdx == 1)
         kernelCtrl.setPageActive(savedIdx == 2)
+        updatePagerDots(savedIdx)
+        binding.layoutPages.dot0.setOnClickListener { pager.setCurrentItem(0, true) }
+        binding.layoutPages.dot1.setOnClickListener { pager.setCurrentItem(1, true) }
+        binding.layoutPages.dot2.setOnClickListener { pager.setCurrentItem(2, true) }
 
         pager.onPageChanged = { pos ->
             cmdCtrl.setPageActive(pos == 1)
@@ -381,34 +365,6 @@ class MainPage : Fragment(), androidx.appcompat.widget.Toolbar.OnMenuItemClickLi
                 }
             }
         }
-    }
-
-    /**
-     * 更新底部极简三页分页指示圆点：当前页拉长为胶囊主色，其余保持中性灰点。
-     */
-    private fun updatePagerDots(activeIndex: Int) {
-        val ctx = context ?: return
-        val pages = _binding?.layoutPages ?: return
-        val density = resources.displayMetrics.density
-        val dots = listOf(pages.dot0, pages.dot1, pages.dot2)
-        dots.forEachIndexed { idx, dot ->
-            val selected = (idx == activeIndex)
-            val lp = dot.layoutParams as? LinearLayout.LayoutParams ?: return@forEachIndexed
-            lp.width = ((if (selected) 16f else 6f) * density).toInt()
-            lp.height = (6f * density).toInt()
-            dot.layoutParams = lp
-            dot.background = UiKit.pillDrawable(
-                ctx,
-                if (selected) R.color.accent_primary else R.color.sheet_grabber,
-                radiusDp = 999f
-            )
-        }
-    }
-
-    private fun refreshSelectedWebUiHint() {
-        val selected = ensureValidWebUI()
-        _binding?.layoutButtons?.tvSelectedWebui?.text =
-            if (selected == WebUI.Other) "自定义" else selected.name
     }
 
     private var webViewNavJob: Job? = null
@@ -539,13 +495,7 @@ class MainPage : Fragment(), androidx.appcompat.widget.Toolbar.OnMenuItemClickLi
                     compactSpeed(CommandHelper.autoUnitForSpeed(jsonObject.optString("down")))
                 val res = CommandHelper.autoUnitForSize(jsonObject.optString("RES"))
                 val cpu = jsonObject.optString("CPU")
-                val formatted = getString(
-                    R.string.netspeed_status_text,
-                    upText,
-                    downText,
-                    res,
-                    cpu
-                )
+                val formatted = "↑ $upText ↓ $downText\nRES $res · CPU $cpu"
                 if (!_pagerIdleFlow.value) {
                     pendingResourceText = formatted
                 } else if (b.layoutButtons.resourcesStatusText.text?.toString() != formatted) {
@@ -569,41 +519,102 @@ class MainPage : Fragment(), androidx.appcompat.widget.Toolbar.OnMenuItemClickLi
         runningStatusScope = null
     }
 
-    private fun updateTunBadge(tunEnabled: Boolean) {
-        val ctx = context ?: return
-        binding.tvTunBadge.apply {
-            visibility = View.VISIBLE
-            if (tunEnabled) {
-                text = "TUN"
-                setTextColor(ContextCompat.getColor(ctx, R.color.accent_soft_text))
-                background = UiKit.pillDrawable(
-                    ctx,
-                    R.color.accent_soft_bg,
-                    R.color.accent_soft_stroke,
-                    radiusDp = 999f,
-                    strokeWidthDp = 1f
-                )
-            } else {
-                text = "TPROXY"
-                setTextColor(ContextCompat.getColor(ctx, R.color.badge_neutral_text))
-                background = UiKit.pillDrawable(
-                    ctx,
-                    R.color.badge_neutral_bg,
-                    R.color.border_subtle,
-                    radiusDp = 999f,
-                    strokeWidthDp = 1f
-                )
+    private fun isDarkMode(): Boolean =
+        (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+
+    private fun applyAdaptiveMainTheme() {
+        val b = _binding ?: return
+        val dark = isDarkMode()
+        val canvasColor = if (dark) 0xFF000000.toInt() else ResourcesCompat.getColor(resources, R.color.hig_bg_canvas, context?.theme)
+        val surfaceColor = if (dark) 0xFF1C1C1E.toInt() else ResourcesCompat.getColor(resources, R.color.hig_bg_surface, context?.theme)
+        val borderColor = if (dark) 0xFF38383A.toInt() else ResourcesCompat.getColor(resources, R.color.hig_border_subtle, context?.theme)
+        val primaryText = if (dark) 0xFFF5F5F7.toInt() else ResourcesCompat.getColor(resources, R.color.hig_text_primary, context?.theme)
+        val secondaryText = if (dark) 0xFF8E8E93.toInt() else ResourcesCompat.getColor(resources, R.color.hig_text_secondary, context?.theme)
+        val softIconBg = if (dark) 0xFF1E3A5F.toInt() else ResourcesCompat.getColor(resources, R.color.hig_accent_soft_bg, context?.theme)
+
+        b.mainPageRoot.setBackgroundColor(canvasColor)
+        b.tvToolbarTitle.setTextColor(primaryText)
+
+        // 确保顶栏菜单图标随系统深浅模式保持清晰对比度
+        val menu = b.mToolbar.menu
+        for (i in 0 until menu.size()) {
+            menu.getItem(i).icon?.mutate()?.let { DrawableCompat.setTint(it, primaryText) }
+        }
+        b.mToolbar.overflowIcon?.mutate()?.let { DrawableCompat.setTint(it, primaryText) }
+
+        val buttons = b.layoutButtons
+        val cards = listOf(buttons.menuWebDashboard, buttons.menuIpCheck, buttons.menuSpeedTest)
+        cards.forEach { card ->
+            card.setCardBackgroundColor(surfaceColor)
+            card.strokeColor = borderColor
+        }
+        val iconHolders = listOf(buttons.iconBgWebDashboard, buttons.iconBgIpCheck, buttons.iconBgSpeedTest)
+        iconHolders.forEach { holder ->
+            holder.background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(softIconBg)
             }
         }
+        val titles = listOf(buttons.tvWebDashboardTitle, buttons.tvIpCheckTitle, buttons.tvSpeedTestTitle)
+        titles.forEach { it.setTextColor(primaryText) }
+        buttons.tvWebDashboardSubtitle.setTextColor(secondaryText)
+
+        val arrows = listOf(buttons.arrowWebDashboard, buttons.arrowIpCheck, buttons.arrowSpeedTest)
+        arrows.forEach { it.setColorFilter(secondaryText, PorterDuff.Mode.SRC_IN) }
+    }
+
+    private fun refreshWebDashboardSubtitle() {
+        _binding?.layoutButtons?.tvWebDashboardSubtitle?.text = ensureValidWebUI().name
+    }
+
+    private fun updatePagerDots(activeIndex: Int) {
+        val pagesBinding = _binding?.layoutPages ?: return
+        val dp = resources.displayMetrics.density
+        val activeColor = ResourcesCompat.getColor(resources, R.color.hig_accent_primary, context?.theme)
+        val inactiveColor = if (isDarkMode()) 0xFF48484A.toInt() else ResourcesCompat.getColor(resources, R.color.hig_dot_inactive, context?.theme)
+        val dots = listOf(pagesBinding.dot0, pagesBinding.dot1, pagesBinding.dot2)
+        dots.forEachIndexed { idx, dot ->
+            val isActive = idx == activeIndex
+            val lp = dot.layoutParams as LinearLayout.LayoutParams
+            lp.width = ((if (isActive) 14f else 6f) * dp).roundToInt()
+            lp.height = (6f * dp).roundToInt()
+            dot.layoutParams = lp
+            dot.background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = 999f * dp
+                setColor(if (isActive) activeColor else inactiveColor)
+            }
+        }
+    }
+
+    private fun initTunBadgeStyle() {
+        val density = resources.displayMetrics.density
+        val strokePx = (1f * density).roundToInt().coerceAtLeast(1)
+        val dark = isDarkMode()
+        val bgColor = if (dark) 0xFF2C2C2E.toInt() else ResourcesCompat.getColor(resources, R.color.hig_badge_neutral_bg, context?.theme)
+        val strokeColor = if (dark) 0xFF3A3A3C.toInt() else ResourcesCompat.getColor(resources, R.color.hig_badge_neutral_stroke, context?.theme)
+        val textColor = if (dark) 0xFFAEAEB2.toInt() else ResourcesCompat.getColor(resources, R.color.hig_badge_neutral_text, context?.theme)
+
+        binding.tvTunBadge.setTextColor(textColor)
+        binding.tvTunBadge.background = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = 999f * density
+            setColor(bgColor)
+            setStroke(strokePx, strokeColor)
+        }
+    }
+
+    private fun updateTunBadge(tunEnabled: Boolean) {
+        // TUN 与 TPROXY 模式保持完全一致的中性浅灰胶囊风格与常显展示
+        binding.tvTunBadge.visibility = View.VISIBLE
+        binding.tvTunBadge.text = if (tunEnabled) "TUN" else "TPROXY"
     }
 
     override fun onResume() {
         _pagerIdleFlow.value = true
         super.onResume()
         Log.d("onResume", "MainPageResume")
-        refreshSelectedWebUiHint()
-        cmdLogController?.refreshThemeColors()
-        kernelLogController?.refreshThemeColors()
+        refreshWebDashboardSubtitle()
 
         runningStatusScope?.cancel()
         runningStatusScope = viewLifecycleOwner.lifecycleScope.launch {
@@ -630,13 +641,18 @@ class MainPage : Fragment(), androidx.appcompat.widget.Toolbar.OnMenuItemClickLi
                     if (lastCardState != MainCardState.NoRoot) {
                         lastCardState = MainCardState.NoRoot
                         stopStatusScope()
-                        val ctx = context ?: break
                         binding.layoutButtons.run {
                             clashStatus.isClickable = true
                             clashStatus.setCardBackgroundColor(
-                                ContextCompat.getColor(ctx, R.color.signal_danger_hero)
+                                ResourcesCompat.getColor(resources, R.color.hig_hero_error, context?.theme)
                             )
-                            clashStatusIcon.setImageResource(R.drawable.ic_service_not_running)
+                            clashStatusIcon.setImageDrawable(
+                                ResourcesCompat.getDrawable(
+                                    resources,
+                                    R.drawable.ic_main_status_stop,
+                                    context?.theme
+                                )
+                            )
                             clashStatusText.text = getString(R.string.sui_disable)
                             resourcesStatusText.visibility = View.GONE
                         }
@@ -661,7 +677,7 @@ class MainPage : Fragment(), androidx.appcompat.widget.Toolbar.OnMenuItemClickLi
                 val status = ClashStatus.getRunStatus()
                 if (!isActive || _binding == null || !isAdded) break
 
-                // 命令执行期间仅在首次或状态 epoch 变更时同步模式微标，避免高频磁盘探测
+                // 命令执行期间仅在首次或状态 epoch 变更时同步 TUN 徽标，避免高频无效磁盘/锁探测
                 if (lastTunEnabled == null || status != ClashStatus.Status.CmdRunning || seenEpoch != lastTunCheckEpoch) {
                     val tunEnabled = withContext(Dispatchers.IO) { ClashConfig.tunEnabled }
                     lastTunCheckEpoch = seenEpoch
@@ -689,7 +705,6 @@ class MainPage : Fragment(), androidx.appcompat.widget.Toolbar.OnMenuItemClickLi
                 }
 
                 lastCardState = nextCardState
-                val ctx = context ?: break
 
                 binding.layoutButtons.run {
                     clashStatus.isClickable = status != ClashStatus.Status.CmdRunning
@@ -701,21 +716,24 @@ class MainPage : Fragment(), androidx.appcompat.widget.Toolbar.OnMenuItemClickLi
                         stopStatusScope()
                     }
                     clashStatus.setCardBackgroundColor(
-                        ContextCompat.getColor(
-                            ctx,
+                        ResourcesCompat.getColor(
+                            resources,
                             when (status) {
-                                ClashStatus.Status.Running -> R.color.signal_active_hero
-                                ClashStatus.Status.CmdRunning -> R.color.signal_busy_hero
-                                ClashStatus.Status.Stop -> R.color.signal_idle_hero
-                            }
+                                ClashStatus.Status.Running -> R.color.hig_hero_running
+                                ClashStatus.Status.CmdRunning -> R.color.hig_hero_busy
+                                ClashStatus.Status.Stop -> R.color.hig_hero_stop
+                            }, context?.theme
                         )
                     )
-                    clashStatusIcon.setImageResource(
-                        when (status) {
-                            ClashStatus.Status.CmdRunning -> R.drawable.ic_refresh
-                            ClashStatus.Status.Running -> R.drawable.ic_activited
-                            ClashStatus.Status.Stop -> R.drawable.ic_service_not_running
-                        }
+                    clashStatusIcon.setImageDrawable(
+                        ResourcesCompat.getDrawable(
+                            resources,
+                            when (status) {
+                                ClashStatus.Status.CmdRunning -> R.drawable.ic_main_status_busy
+                                ClashStatus.Status.Running -> R.drawable.ic_main_status_running
+                                ClashStatus.Status.Stop -> R.drawable.ic_main_status_stop
+                            }, context?.theme
+                        )
                     )
                     clashStatusText.text = when (status) {
                         ClashStatus.Status.CmdRunning -> getString(R.string.clash_charging)
@@ -723,7 +741,6 @@ class MainPage : Fragment(), androidx.appcompat.widget.Toolbar.OnMenuItemClickLi
                         ClashStatus.Status.Stop -> getString(R.string.clash_disable)
                     }
                 }
-
                 if (status == ClashStatus.Status.CmdRunning) {
                     autoReturnJob?.cancel()
                     val originPage = pendingReturnPage ?: binding.layoutPages.viewPager.currentItem
@@ -767,9 +784,9 @@ class MainPage : Fragment(), androidx.appcompat.widget.Toolbar.OnMenuItemClickLi
                     if (!isAdded || _binding == null) return@launch
                     val status = ClashStatus.getRunStatus()
                     if (!hasSu) {
-                        Toast.makeText(context, "暂无 Root 权限", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(context, "莫得权限呢", Toast.LENGTH_SHORT).show()
                     } else if (status == ClashStatus.Status.CmdRunning) {
-                        Toast.makeText(context, "当前正在执行命令，请稍候", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(context, "现在不可以哦", Toast.LENGTH_SHORT).show()
                     } else {
                         autoReturnJob?.cancel()
                         pendingReturnPage = null
@@ -794,10 +811,10 @@ class MainPage : Fragment(), androidx.appcompat.widget.Toolbar.OnMenuItemClickLi
                             ClashStatus.reloadConfig()
                         }
                         ClashStatus.Status.CmdRunning -> {
-                            Toast.makeText(context, "当前正在执行命令，请稍候", Toast.LENGTH_SHORT).show()
+                            Toast.makeText(context, "现在不可以哦", Toast.LENGTH_SHORT).show()
                         }
                         ClashStatus.Status.Stop -> {
-                            Toast.makeText(context, "Clash 尚未启动", Toast.LENGTH_SHORT).show()
+                            Toast.makeText(context, "Clash没启动呢", Toast.LENGTH_SHORT).show()
                         }
                     }
                 }
@@ -807,30 +824,12 @@ class MainPage : Fragment(), androidx.appcompat.widget.Toolbar.OnMenuItemClickLi
             else -> false
         }
 
-    /**
-     * 保留原版长按「网页面板」弹出的居中圆角 AlertDialog 面板选择器与下载界面，
-     * 仅补充夜间模式高对比语义色彩与主卡选中提示同步。
-     */
     override fun onLongClick(p0: View?): Boolean {
         val ctx = context ?: return true
-        val isDark = UiKit.isDarkMode(ctx)
         val items = WebUI.entries.toTypedArray()
         val currentWebUI = ensureValidWebUI()
         val dp = ctx.resources.displayMetrics.density
         fun dpInt(v: Float) = (v * dp).toInt()
-
-        val cardBgColor = if (isDark) ContextCompat.getColor(ctx, R.color.bg_surface) else Color.WHITE
-        val cardStrokeColor = if (isDark) ContextCompat.getColor(ctx, R.color.border_subtle) else 0xFFE5E7EB.toInt()
-        val inputBgColor = if (isDark) ContextCompat.getColor(ctx, R.color.bg_surface_secondary) else 0xFFF8FAFC.toInt()
-        val inputStrokeColor = if (isDark) ContextCompat.getColor(ctx, R.color.border_subtle) else 0xFFD1D5DB.toInt()
-        val titleColor = if (isDark) ContextCompat.getColor(ctx, R.color.text_primary) else 0xFF111827.toInt()
-        val subtitleColor = if (isDark) ContextCompat.getColor(ctx, R.color.text_secondary) else 0xFF6B7280.toInt()
-        val accentBlue = if (isDark) ContextCompat.getColor(ctx, R.color.accent_primary) else 0xFF3B6FA0.toInt()
-        val accentBtnBg = if (isDark) ContextCompat.getColor(ctx, R.color.accent_soft_bg) else 0xFFEEF4FA.toInt()
-        val dropSelectedBg = if (isDark) ContextCompat.getColor(ctx, R.color.accent_soft_bg) else 0xFFE0F2FE.toInt()
-        val dropSelectedDot = if (isDark) ContextCompat.getColor(ctx, R.color.accent_primary) else 0xFF2563EB.toInt()
-        val dropSelectedText = if (isDark) ContextCompat.getColor(ctx, R.color.accent_soft_text) else 0xFF0F172A.toInt()
-        val dropNormalText = if (isDark) ContextCompat.getColor(ctx, R.color.text_primary) else 0xFF1F2937.toInt()
 
         var activeDialog: AlertDialog? = null
         var selectedWebUI = currentWebUI
@@ -861,7 +860,7 @@ class MainPage : Fragment(), androidx.appcompat.widget.Toolbar.OnMenuItemClickLi
                     text = "选择Web面板"
                     textSize = 18f
                     setTypeface(null, Typeface.BOLD)
-                    setTextColor(titleColor)
+                    setTextColor(0xFF111827.toInt())
                     layoutParams = LinearLayout.LayoutParams(
                         0,
                         ViewGroup.LayoutParams.WRAP_CONTENT,
@@ -874,7 +873,7 @@ class MainPage : Fragment(), androidx.appcompat.widget.Toolbar.OnMenuItemClickLi
 
         val tvCaption = TextView(ctx).apply {
             textSize = 12.5f
-            setTextColor(subtitleColor)
+            setTextColor(0xFF6B7280.toInt())
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT
@@ -888,14 +887,14 @@ class MainPage : Fragment(), androidx.appcompat.widget.Toolbar.OnMenuItemClickLi
             setText(WebUI.Other.url)
             hint = "输入自定义面板地址"
             textSize = 14f
-            setTextColor(titleColor)
-            setHintTextColor(if (isDark) ContextCompat.getColor(ctx, R.color.text_secondary) else 0xFF9CA3AF.toInt())
+            setTextColor(0xFF111827.toInt())
+            setHintTextColor(0xFF9CA3AF.toInt())
             setSingleLine()
             setPadding(dpInt(12f), dpInt(10f), dpInt(12f), dpInt(10f))
             background = GradientDrawable().apply {
-                setColor(inputBgColor)
+                setColor(0xFFF8FAFC.toInt())
                 cornerRadius = 12f * dp
-                setStroke(dpInt(1f), inputStrokeColor)
+                setStroke(dpInt(1f), 0xFFD1D5DB.toInt())
             }
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
@@ -931,40 +930,20 @@ class MainPage : Fragment(), androidx.appcompat.widget.Toolbar.OnMenuItemClickLi
             tvCaption.visibility = View.VISIBLE
             when (val cur = installedPanel) {
                 null -> {
-                    applyBadge(
-                        if (isDark) ContextCompat.getColor(ctx, R.color.badge_neutral_bg) else 0xFFF3F4F6.toInt(),
-                        if (isDark) ContextCompat.getColor(ctx, R.color.text_secondary) else 0xFF9CA3AF.toInt(),
-                        subtitleColor,
-                        "检测中"
-                    )
+                    applyBadge(0xFFF3F4F6.toInt(), 0xFF9CA3AF.toInt(), 0xFF6B7280.toInt(), "检测中")
                     tvCaption.text = "正在检测本地面板..."
                 }
                 "EMPTY" -> {
-                    applyBadge(
-                        if (isDark) ContextCompat.getColor(ctx, R.color.signal_warn_bg) else 0xFFFEF3C7.toInt(),
-                        if (isDark) ContextCompat.getColor(ctx, R.color.signal_warn_dot) else 0xFFD97706.toInt(),
-                        if (isDark) ContextCompat.getColor(ctx, R.color.signal_warn_text) else 0xFFB45309.toInt(),
-                        "未安装"
-                    )
+                    applyBadge(0xFFFEF3C7.toInt(), 0xFFD97706.toInt(), 0xFFB45309.toInt(), "未安装")
                     tvCaption.text = "当前本地：无面板文件（点右侧圆圈下载）"
                 }
                 selectedWebUI.name -> {
-                    applyBadge(
-                        if (isDark) ContextCompat.getColor(ctx, R.color.signal_active_bg) else 0xFFDCFCE7.toInt(),
-                        if (isDark) ContextCompat.getColor(ctx, R.color.signal_active_dot) else 0xFF16A34A.toInt(),
-                        if (isDark) ContextCompat.getColor(ctx, R.color.signal_active_text) else 0xFF15803D.toInt(),
-                        "本地已匹配"
-                    )
+                    applyBadge(0xFFDCFCE7.toInt(), 0xFF16A34A.toInt(), 0xFF15803D.toInt(), "本地已匹配")
                     tvCaption.text = "当前本地：$cur"
                 }
                 else -> {
                     val label = if (cur == "UNKNOWN") "未知面板" else cur
-                    applyBadge(
-                        if (isDark) ContextCompat.getColor(ctx, R.color.signal_warn_bg) else 0xFFFEF3C7.toInt(),
-                        if (isDark) ContextCompat.getColor(ctx, R.color.signal_warn_dot) else 0xFFD97706.toInt(),
-                        if (isDark) ContextCompat.getColor(ctx, R.color.signal_warn_text) else 0xFFB45309.toInt(),
-                        "本地未匹配"
-                    )
+                    applyBadge(0xFFFEF3C7.toInt(), 0xFFD97706.toInt(), 0xFFB45309.toInt(), "本地未匹配")
                     tvCaption.text = "当前本地：$label（点右侧圆圈下载 ${selectedWebUI.name}）"
                 }
             }
@@ -972,15 +951,15 @@ class MainPage : Fragment(), androidx.appcompat.widget.Toolbar.OnMenuItemClickLi
 
         val btnDownloadCircle = ImageButton(ctx).apply {
             setImageResource(R.drawable.ic_refresh)
-            setColorFilter(accentBlue, PorterDuff.Mode.SRC_IN)
+            setColorFilter(0xFF3B6FA0.toInt(), PorterDuff.Mode.SRC_IN)
             scaleType = ImageView.ScaleType.FIT_CENTER
             setPadding(dpInt(9f), dpInt(9f), dpInt(9f), dpInt(9f))
             contentDescription = "手动更新面板"
             visibility = if (currentWebUI.downloadUrl != null) View.VISIBLE else View.GONE
             background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
-                setColor(accentBtnBg)
-                setStroke(dpInt(1.5f), accentBlue)
+                setColor(0xFFEEF4FA.toInt())
+                setStroke(dpInt(1.5f), 0xFF3B6FA0.toInt())
             }
             layoutParams = LinearLayout.LayoutParams(dpInt(42f), dpInt(42f)).apply {
                 marginStart = dpInt(10f)
@@ -994,7 +973,6 @@ class MainPage : Fragment(), androidx.appcompat.widget.Toolbar.OnMenuItemClickLi
                 }
                 val appCtx = ctx.applicationContext
                 KV.putString("DB_NAME", target.name)
-                refreshSelectedWebUiHint()
                 activeDialog?.dismiss()
                 Toast.makeText(appCtx, "开始下载 ${target.name}...", Toast.LENGTH_SHORT).show()
                 binding.layoutPages.viewPager.setCurrentItem(1, true)
@@ -1021,7 +999,7 @@ class MainPage : Fragment(), androidx.appcompat.widget.Toolbar.OnMenuItemClickLi
                     TextView(ctx).apply {
                         text = items[position].name
                         textSize = 15f
-                        setTextColor(titleColor)
+                        setTextColor(0xFF111827.toInt())
                         layoutParams = LinearLayout.LayoutParams(
                             0,
                             ViewGroup.LayoutParams.WRAP_CONTENT,
@@ -1033,7 +1011,7 @@ class MainPage : Fragment(), androidx.appcompat.widget.Toolbar.OnMenuItemClickLi
                     TextView(ctx).apply {
                         text = "▾"
                         textSize = 14f
-                        setTextColor(subtitleColor)
+                        setTextColor(0xFF6B7280.toInt())
                         gravity = Gravity.CENTER
                     }
                 )
@@ -1051,7 +1029,7 @@ class MainPage : Fragment(), androidx.appcompat.widget.Toolbar.OnMenuItemClickLi
                     setPadding(dpInt(12f), dpInt(11f), dpInt(12f), dpInt(11f))
                     if (isSelected) {
                         background = GradientDrawable().apply {
-                            setColor(dropSelectedBg)
+                            setColor(0xFFE0F2FE.toInt())
                             cornerRadius = 10f * dp
                         }
                     }
@@ -1061,7 +1039,7 @@ class MainPage : Fragment(), androidx.appcompat.widget.Toolbar.OnMenuItemClickLi
                         View(ctx).apply {
                             background = GradientDrawable().apply {
                                 shape = GradientDrawable.OVAL
-                                setColor(dropSelectedDot)
+                                setColor(0xFF2563EB.toInt())
                             }
                             layoutParams = LinearLayout.LayoutParams(dpInt(6f), dpInt(6f)).apply {
                                 marginEnd = dpInt(8f)
@@ -1073,7 +1051,7 @@ class MainPage : Fragment(), androidx.appcompat.widget.Toolbar.OnMenuItemClickLi
                     TextView(ctx).apply {
                         text = items[position].name
                         textSize = 15f
-                        setTextColor(if (isSelected) dropSelectedText else dropNormalText)
+                        setTextColor(if (isSelected) 0xFF0F172A.toInt() else 0xFF1F2937.toInt())
                         if (isSelected) {
                             setTypeface(null, Typeface.BOLD)
                         }
@@ -1091,15 +1069,15 @@ class MainPage : Fragment(), androidx.appcompat.widget.Toolbar.OnMenuItemClickLi
                 1f
             )
             background = GradientDrawable().apply {
-                setColor(inputBgColor)
+                setColor(0xFFF8FAFC.toInt())
                 cornerRadius = 12f * dp
-                setStroke(dpInt(1f), inputStrokeColor)
+                setStroke(dpInt(1f), 0xFFD1D5DB.toInt())
             }
             setPopupBackgroundDrawable(
                 GradientDrawable().apply {
-                    setColor(cardBgColor)
+                    setColor(Color.WHITE)
                     cornerRadius = 16f * dp
-                    setStroke(dpInt(1f), cardStrokeColor)
+                    setStroke(dpInt(1f), 0xFFE5E7EB.toInt())
                 }
             )
             dropDownVerticalOffset = dpInt(6f)
@@ -1114,6 +1092,7 @@ class MainPage : Fragment(), androidx.appcompat.widget.Toolbar.OnMenuItemClickLi
                     val chosen = items[index]
                     selectedWebUI = chosen
                     KV.putString("DB_NAME", chosen.name)
+                    refreshWebDashboardSubtitle()
                     editOther.visibility = if (chosen == WebUI.Other) {
                         View.VISIBLE
                     } else {
@@ -1124,14 +1103,12 @@ class MainPage : Fragment(), androidx.appcompat.widget.Toolbar.OnMenuItemClickLi
                     } else {
                         View.GONE
                     }
-                    refreshSelectedWebUiHint()
                     spinnerAdapter.notifyDataSetChanged()
                     refreshStatusUI()
                 }
 
                 override fun onNothingSelected(p0: AdapterView<*>) {
                     KV.putString("DB_NAME", WebUI.Zashboard.name)
-                    refreshSelectedWebUiHint()
                 }
             }
         }
@@ -1153,9 +1130,9 @@ class MainPage : Fragment(), androidx.appcompat.widget.Toolbar.OnMenuItemClickLi
             orientation = LinearLayout.VERTICAL
             setPadding(dpInt(20f), dpInt(20f), dpInt(20f), dpInt(20f))
             background = GradientDrawable().apply {
-                setColor(cardBgColor)
+                setColor(Color.WHITE)
                 cornerRadius = 22f * dp
-                setStroke(dpInt(1f), cardStrokeColor)
+                setStroke(dpInt(1f), 0xFFE5E7EB.toInt())
             }
             addView(headerRow)
             addView(selectorRow)
@@ -1177,9 +1154,7 @@ class MainPage : Fragment(), androidx.appcompat.widget.Toolbar.OnMenuItemClickLi
         refreshStatusUI()
         viewLifecycleOwner.lifecycleScope.launch {
             installedPanel = ClashStatus.detectInstalledWebUI()
-            if (_binding != null && isAdded) {
-                refreshStatusUI()
-            }
+            refreshStatusUI()
         }
 
         val dialog = AlertDialog.Builder(ctx)

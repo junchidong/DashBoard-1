@@ -1,11 +1,3 @@
 <resources xmlns:tools="http://schemas.android.com/tools">
-    <!-- 深色外观由 values-night/colors.xml 语义映射与深色 Toolbar 覆盖样式接管 -->
-    <style name="DashToolbarTheme" parent="ThemeOverlay.AppCompat.Dark.ActionBar">
-        <item name="android:textColorPrimary">@color/text_primary</item>
-    </style>
-
-    <style name="DashToolbarPopupTheme" parent="ThemeOverlay.AppCompat">
-        <item name="android:colorBackground">@color/bg_surface</item>
-        <item name="android:textColorPrimary">@color/text_primary</item>
-    </style>
+    <!-- Base application theme. -->
 </resources>

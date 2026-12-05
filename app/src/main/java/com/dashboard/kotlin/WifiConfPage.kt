@@ -1,6 +1,8 @@
 package com.dashboard.kotlin
 
+import android.app.AlertDialog
 import android.content.Context
+import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
@@ -21,12 +23,9 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.AdapterView
 import android.widget.ArrayAdapter
-import android.widget.ImageButton
-import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
-import androidx.core.content.ContextCompat
 import androidx.fragment.app.Fragment
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
@@ -35,7 +34,6 @@ import com.dashboard.kotlin.MApplication.Companion.KV
 import com.dashboard.kotlin.clashhelper.ClashConfig
 import com.dashboard.kotlin.clashhelper.ClashStatus
 import com.dashboard.kotlin.databinding.FragmentWifiConfPageBinding
-import com.google.android.material.bottomsheet.BottomSheetDialog
 import com.topjohnwu.superuser.Shell
 import kotlinx.coroutines.DelicateCoroutinesApi
 import kotlinx.coroutines.Dispatchers
@@ -81,29 +79,14 @@ class WifiConfPage : Fragment() {
         val shortLabel: String,
         val needTarget: Boolean,
         val targetHint: String,
-        val bgColorRes: Int,
-        val textColorRes: Int
+        val bgColor: Int,
+        val textColor: Int
     ) {
-        NODE(
-            "node", "切换节点", "切节点", true,
-            "目标节点 (如 PROXY:节点)", R.color.accent_soft_bg, R.color.accent_soft_text
-        ),
-        DIRECT(
-            "direct", "真直连", "真直连", false,
-            "", R.color.signal_active_bg, R.color.signal_active_text
-        ),
-        GLOBAL(
-            "global", "全局代理", "全局代理", true,
-            "可选节点 (如 GLOBAL:节点)", R.color.badge_purple_bg, R.color.badge_purple_text
-        ),
-        RULE(
-            "rule", "规则模式", "规则模式", false,
-            "", R.color.badge_neutral_bg, R.color.badge_neutral_text
-        ),
-        AUTO_ISP(
-            "auto_isp", "热点识别", "热点识别", true,
-            "兜底目标 (如 PROXY:节点)", R.color.badge_teal_bg, R.color.badge_teal_text
-        );
+        NODE("node", "切换节点", "切节点", true, "目标节点 (如 PROXY:Tencent)", 0xFFE8F1FA.toInt(), 0xFF2B5B84.toInt()),
+        DIRECT("direct", "真直连", "真直连", false, "", 0xFFE6F6EC.toInt(), 0xFF15803D.toInt()),
+        GLOBAL("global", "全局代理", "全局代理", true, "可选节点 (如 GLOBAL:节点)", 0xFFF3E8FF.toInt(), 0xFF7E22CE.toInt()),
+        RULE("rule", "规则模式", "规则模式", false, "", 0xFFF3F4F6.toInt(), 0xFF374151.toInt()),
+        AUTO_ISP("auto_isp", "热点识别", "热点识别", true, "兜底目标 (如 PROXY:Aliyun-HK)", 0xFFE0F7F4.toInt(), 0xFF0F766E.toInt());
 
         companion object {
             fun fromConf(raw: String): WifiAction {
@@ -146,7 +129,7 @@ class WifiConfPage : Fragment() {
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
     private var transportCallback: ConnectivityManager.NetworkCallback? = null
     private var networkRefreshJob: Job? = null
-    private var activeSheetDialog: BottomSheetDialog? = null
+    private var activeDialog: AlertDialog? = null
 
     override fun onCreateView(
         inflater: LayoutInflater,
@@ -159,7 +142,6 @@ class WifiConfPage : Fragment() {
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
-
         setupVisualStyle()
         setupControls()
         loadInitialData()
@@ -183,83 +165,166 @@ class WifiConfPage : Fragment() {
         unregisterRealtimeNetworkCallbacks()
         networkRefreshJob?.cancel()
         networkRefreshJob = null
-        activeSheetDialog?.dismiss()
-        activeSheetDialog = null
+        activeDialog?.dismiss()
+        activeDialog = null
         super.onDestroyView()
         _binding = null
     }
 
+    private fun isDarkMode(): Boolean =
+        (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+
     private fun setupVisualStyle() {
-        val ctx = requireContext()
-        binding.viewNetDot.background = UiKit.dotDrawable(ctx, R.color.text_secondary)
-        binding.btnReset.background = UiKit.pillDrawable(
-            ctx,
-            R.color.bg_surface_secondary,
-            R.color.border_subtle,
-            radiusDp = 22f
+        val density = resources.displayMetrics.density
+        val dark = isDarkMode()
+        fun pillBg(fillColor: Int, strokeColor: Int = Color.TRANSPARENT, radiusDp: Float = 12f): GradientDrawable {
+            return GradientDrawable().apply {
+                setColor(fillColor)
+                cornerRadius = radiusDp * density
+                if (strokeColor != Color.TRANSPARENT) {
+                    setStroke((1f * density).toInt(), strokeColor)
+                }
+            }
+        }
+
+        val canvasBg = if (dark) 0xFF000000.toInt() else 0xFFF2F2F7.toInt()
+        val cardBg = if (dark) 0xFF1C1C1E.toInt() else Color.WHITE
+        val cardStroke = if (dark) 0xFF38383A.toInt() else 0xFFE5E5EA.toInt()
+        val inputFill = if (dark) 0xFF2C2C2E.toInt() else 0xFFF2F2F7.toInt()
+        val inputStroke = if (dark) 0xFF3A3A3C.toInt() else 0xFFE5E5EA.toInt()
+        val primaryText = if (dark) 0xFFF5F5F7.toInt() else 0xFF1C1C1E.toInt()
+        val secondaryText = if (dark) 0xFF8E8E93.toInt() else 0xFF6B7280.toInt()
+        val softPillBg = if (dark) 0xFF1E3A5F.toInt() else 0xFFE8F1FA.toInt()
+        val softPillText = if (dark) 0xFF60A5FA.toInt() else 0xFF3B6FA0.toInt()
+
+        binding.wifiConfRoot.setBackgroundColor(canvasBg)
+        binding.tvWifiTitle.setTextColor(primaryText)
+        binding.tvCurSsid.setTextColor(primaryText)
+        binding.tvCurBssid.setTextColor(secondaryText)
+        binding.tvRuleCount.setTextColor(if (dark) 0xFFE5E5EA.toInt() else 0xFF1F2937.toInt())
+        binding.tvPriorityHint.setTextColor(secondaryText)
+        binding.tvFooterHint.setTextColor(if (dark) 0xFF6E6E73.toInt() else 0xFF9CA3AF.toInt())
+
+        listOf(binding.cardNetStatus, binding.cardRuleEditor, binding.cardRulesList).forEach { card ->
+            card.setCardBackgroundColor(cardBg)
+            card.strokeColor = cardStroke
+        }
+
+        binding.viewNetDot.background = GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            setColor(0xFF9CA3AF.toInt())
+        }
+        // 顶部热点按钮取消圆形白底与描边阴影，仅保留干净图标点击
+        binding.btnHotspotProxy.background = null
+        binding.btnReset.background = pillBg(
+            if (dark) 0xFF2C2C2E.toInt() else 0xFFEBEBF0.toInt(),
+            if (dark) 0xFF3A3A3C.toInt() else 0xFFE5E5EA.toInt(),
+            18f
         )
-        binding.btnFillSsid.background = UiKit.pillDrawable(ctx, R.color.accent_soft_bg, radiusDp = 19f)
-        binding.btnFillBssid.background = UiKit.pillDrawable(ctx, R.color.accent_soft_bg, radiusDp = 19f)
-        binding.btnFillCell.background = UiKit.pillDrawable(ctx, R.color.accent_soft_bg, radiusDp = 19f)
-        applyHotspotIconUI()
+        binding.btnReset.setTextColor(if (dark) 0xFFAEAEB2.toInt() else 0xFF6B7280.toInt())
+
+        listOf(binding.btnFillSsid, binding.btnFillBssid, binding.btnFillCell).forEach { chip ->
+            chip.background = pillBg(softPillBg, Color.TRANSPARENT, 15f)
+            chip.setTextColor(softPillText)
+        }
+
+        binding.etMatchKey.background = pillBg(inputFill, inputStroke, 12f)
+        binding.spAction.background = pillBg(inputFill, inputStroke, 12f)
+        binding.etTarget.background = pillBg(inputFill, inputStroke, 12f)
+        binding.etRemark.background = pillBg(inputFill, inputStroke, 12f)
+        listOf(binding.etMatchKey, binding.etTarget, binding.etRemark).forEach { edit ->
+            edit.setTextColor(primaryText)
+            edit.setHintTextColor(if (dark) 0xFF6E6E73.toInt() else 0xFF9CA3AF.toInt())
+        }
+        applyHotspotButtonUI()
     }
 
-    private fun applyHotspotIconUI() {
+    private fun applyHotspotButtonUI() {
         if (_binding == null) return
+        binding.btnHotspotProxy.background = null
         binding.btnHotspotProxy.setImageResource(
             if (hotspotState.isActive) R.drawable.ic_hotspot_on else R.drawable.ic_hotspot_off
         )
     }
 
     private fun applyNetworkHeaderUI() {
-        val ctx = context ?: return
         if (_binding == null) return
         val dot = binding.viewNetDot.background as? GradientDrawable
         when (netState.kind) {
             NetKind.WIFI -> {
-                dot?.setColor(ContextCompat.getColor(ctx, R.color.signal_active_dot))
+                dot?.setColor(0xFF22C55E.toInt())
                 binding.tvCurSsid.text = netState.ssid.ifEmpty { "已连接 Wi-Fi" }
                 binding.tvCurBssid.text = netState.bssid.ifEmpty { "未获取到 BSSID" }
                 binding.btnFillSsid.visibility = if (netState.ssid.isNotEmpty()) View.VISIBLE else View.GONE
                 binding.btnFillBssid.visibility = if (netState.bssid.isNotEmpty()) View.VISIBLE else View.GONE
                 binding.btnFillCell.visibility = View.GONE
-                binding.rowQuickPick.visibility =
-                    if (netState.ssid.isNotEmpty() || netState.bssid.isNotEmpty()) View.VISIBLE else View.GONE
             }
             NetKind.CELLULAR -> {
-                dot?.setColor(ContextCompat.getColor(ctx, R.color.accent_primary))
+                dot?.setColor(0xFF3B6FA0.toInt())
                 binding.tvCurSsid.text = netState.cellLabel.ifEmpty { "移动数据" }
                 binding.tvCurBssid.text = netState.cellRuleKey
                 binding.btnFillSsid.visibility = View.GONE
                 binding.btnFillBssid.visibility = View.GONE
                 binding.btnFillCell.visibility = View.VISIBLE
-                binding.rowQuickPick.visibility = View.VISIBLE
             }
             NetKind.NONE -> {
-                dot?.setColor(ContextCompat.getColor(ctx, R.color.text_secondary))
+                dot?.setColor(0xFF9CA3AF.toInt())
                 binding.tvCurSsid.text = "当前无可用网络"
                 binding.tvCurBssid.text = "未连接 Wi-Fi 或移动数据"
                 binding.btnFillSsid.visibility = View.GONE
                 binding.btnFillBssid.visibility = View.GONE
                 binding.btnFillCell.visibility = View.GONE
-                binding.rowQuickPick.visibility = View.GONE
             }
         }
     }
 
     private fun setupControls() {
-        binding.btnHotspotProxy.setOnClickListener { buttonView ->
-            buttonView.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+        binding.btnHotspotProxy.setOnClickListener { v ->
+            v.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
             toggleHotspotProxy()
         }
-
-        binding.btnReset.setOnClickListener { showResetOptionsSheet() }
-        binding.btnReset.setOnLongClickListener {
-            updateBaselineFromDisk()
+        binding.btnHotspotProxy.setOnLongClickListener { v ->
+            v.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+            val statusText = if (hotspotState.isActive) "热点代理（已开启）" else "热点代理（已关闭）"
+            Toast.makeText(context, statusText, Toast.LENGTH_SHORT).show()
             true
         }
 
-        binding.btnSave.setOnClickListener { saveWifiConf() }
+        binding.btnReset.setOnClickListener {
+            val ctx = context ?: return@setOnClickListener
+            val baseline = KV.getString(KV_WIFI_CONF_BASELINE, "") ?: ""
+            if (baseline.isBlank()) {
+                Toast.makeText(ctx, "暂无重置基准，可先长按「重置」保存当前配置", Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
+            }
+            activeDialog?.dismiss()
+            activeDialog = AlertDialog.Builder(ctx)
+                .setTitle("重置 network.conf")
+                .setMessage("将恢复至已保存的基准配置并覆盖当前 /data/clash/network.conf（长按「重置」可将当前配置设为新基准），是否继续？")
+                .setNegativeButton("取消", null)
+                .setPositiveButton("确定重置") { _, _ ->
+                    resetToBaselineConf(baseline)
+                }
+                .show()
+        }
+
+        binding.btnReset.setOnLongClickListener {
+            val ctx = context ?: return@setOnLongClickListener true
+            activeDialog?.dismiss()
+            activeDialog = AlertDialog.Builder(ctx)
+                .setTitle("更新重置基准")
+                .setMessage("将当前已生效的 /data/clash/network.conf 设为新的重置基准，是否继续？")
+                .setNegativeButton("取消", null)
+                .setPositiveButton("确定更新") { _, _ ->
+                    updateBaselineFromDisk()
+                }
+                .show()
+            true
+        }
+
+        binding.btnSave.setOnClickListener {
+            saveWifiConf()
+        }
 
         binding.btnFillSsid.setOnClickListener {
             if (netState.kind == NetKind.WIFI && netState.ssid.isNotEmpty()) {
@@ -320,13 +385,19 @@ class WifiConfPage : Fragment() {
         )
         binding.etTarget.setAdapter(targetAdapter)
         binding.etTarget.setOnClickListener {
-            if (targetAdapter.count > 0) binding.etTarget.showDropDown()
+            if (targetAdapter.count > 0) {
+                binding.etTarget.showDropDown()
+            }
         }
         binding.etTarget.setOnFocusChangeListener { _, hasFocus ->
-            if (hasFocus && targetAdapter.count > 0) binding.etTarget.showDropDown()
+            if (hasFocus && targetAdapter.count > 0) {
+                binding.etTarget.showDropDown()
+            }
         }
 
-        binding.btnAddRule.setOnClickListener { addOrUpdateRule() }
+        binding.btnAddRule.setOnClickListener {
+            addOrUpdateRule()
+        }
 
         ruleAdapter = RuleAdapter(
             onItemClick = { rule ->
@@ -335,7 +406,7 @@ class WifiConfPage : Fragment() {
                 binding.spAction.setSelection(rule.action.ordinal)
                 binding.etTarget.setText(rule.target, false)
                 binding.etRemark.setText(rule.remark)
-                Toast.makeText(context, "已填充到编辑区，修改后点击「添加」更新", Toast.LENGTH_SHORT).show()
+                Toast.makeText(context, "已回填，修改后点添加即可更新", Toast.LENGTH_SHORT).show()
             },
             onDeleteClick = { rule ->
                 allLines.remove(rule)
@@ -347,145 +418,16 @@ class WifiConfPage : Fragment() {
     }
 
     /**
-     * 显性展示重置选项 Sheet（消除原先必须长按重置键的隐藏规则）
-     */
-    private fun showResetOptionsSheet() {
-        val ctx = context ?: return
-        val baseline = KV.getString(KV_WIFI_CONF_BASELINE, "") ?: ""
-        val dp = ctx.resources.displayMetrics.density
-        fun dpInt(v: Float) = (v * dp).toInt()
-
-        val root = LinearLayout(ctx).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dpInt(20f), dpInt(10f), dpInt(20f), dpInt(24f))
-        }
-        root.addView(
-            View(ctx).apply {
-                setBackgroundResource(R.drawable.bg_sheet_grabber)
-                layoutParams = LinearLayout.LayoutParams(dpInt(36f), dpInt(4f)).apply {
-                    gravity = Gravity.CENTER_HORIZONTAL
-                    bottomMargin = dpInt(14f)
-                }
-            }
-        )
-        root.addView(
-            TextView(ctx).apply {
-                text = "网络联动基准管理"
-                textSize = 18f
-                setTypeface(null, Typeface.BOLD)
-                setTextColor(ContextCompat.getColor(ctx, R.color.text_primary))
-            }
-        )
-        root.addView(
-            TextView(ctx).apply {
-                text = "可选择恢复为历史基准，或将当前已保存规则更新为新基准"
-                textSize = 13.5f
-                setTextColor(ContextCompat.getColor(ctx, R.color.text_secondary))
-                layoutParams = LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT,
-                    ViewGroup.LayoutParams.WRAP_CONTENT
-                ).apply {
-                    topMargin = dpInt(4f)
-                    bottomMargin = dpInt(16f)
-                }
-            }
-        )
-
-        lateinit var sheet: BottomSheetDialog
-
-        fun addSheetOption(title: String, subtitle: String, danger: Boolean, enabled: Boolean, onClick: () -> Unit) {
-            val row = LinearLayout(ctx).apply {
-                orientation = LinearLayout.VERTICAL
-                minimumHeight = dpInt(58f)
-                isEnabled = enabled
-                alpha = if (enabled) 1f else 0.45f
-                setPadding(dpInt(16f), dpInt(12f), dpInt(16f), dpInt(12f))
-                background = UiKit.pillDrawable(
-                    ctx,
-                    if (danger) R.color.signal_danger_bg else R.color.bg_surface_secondary,
-                    null,
-                    14f
-                )
-                layoutParams = LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT,
-                    ViewGroup.LayoutParams.WRAP_CONTENT
-                ).apply {
-                    bottomMargin = dpInt(10f)
-                }
-                setOnClickListener {
-                    sheet.dismiss()
-                    onClick()
-                }
-            }
-            row.addView(
-                TextView(ctx).apply {
-                    text = title
-                    textSize = 15.5f
-                    setTypeface(null, Typeface.BOLD)
-                    setTextColor(
-                        ContextCompat.getColor(
-                            ctx,
-                            if (danger) R.color.signal_danger_text else R.color.text_primary
-                        )
-                    )
-                }
-            )
-            row.addView(
-                TextView(ctx).apply {
-                    text = subtitle
-                    textSize = 12.5f
-                    setTextColor(ContextCompat.getColor(ctx, R.color.text_secondary))
-                    layoutParams = LinearLayout.LayoutParams(
-                        ViewGroup.LayoutParams.WRAP_CONTENT,
-                        ViewGroup.LayoutParams.WRAP_CONTENT
-                    ).apply {
-                        topMargin = dpInt(2f)
-                    }
-                }
-            )
-            root.addView(row)
-        }
-
-        addSheetOption(
-            title = "恢复为基准配置",
-            subtitle = if (baseline.isBlank()) "暂无已保存基准，请先点击下方保存新基准" else "将覆盖当前编辑中的规则并热生效",
-            danger = true,
-            enabled = baseline.isNotBlank()
-        ) {
-            resetToBaselineConf(baseline)
-        }
-
-        addSheetOption(
-            title = "将当前生效规则设为新基准",
-            subtitle = "备份当前系统中的联动配置文件以便日后一键回滚",
-            danger = false,
-            enabled = true
-        ) {
-            updateBaselineFromDisk()
-        }
-
-        activeSheetDialog?.dismiss()
-        sheet = UiKit.createAppleSheet(ctx, root)
-        sheet.setOnDismissListener {
-            if (activeSheetDialog === sheet) activeSheetDialog = null
-        }
-        activeSheetDialog = sheet
-        sheet.show()
-    }
-
-    /**
      * 切换 /data/clash/run/proxy_hotspot.lock，并在 Clash 运行期实时热刷新热点防火墙规则链
      */
     private fun toggleHotspotProxy() {
         val ctx = context ?: return
         if (ClashStatus.isCmdRunning || isHotspotToggling) {
-            applyHotspotIconUI()
-            Toast.makeText(ctx, "当前有命令正在执行，请稍后再试", Toast.LENGTH_SHORT).show()
+            Toast.makeText(ctx, "正在执行其他命令，请稍候", Toast.LENGTH_SHORT).show()
             return
         }
         if (hotspotState.configFixedOn) {
-            applyHotspotIconUI()
-            Toast.makeText(ctx, "热点代理已在配置文件中设为常开", Toast.LENGTH_SHORT).show()
+            Toast.makeText(ctx, "已在 clash.config 中设为常开", Toast.LENGTH_SHORT).show()
             return
         }
 
@@ -531,9 +473,9 @@ class WifiConfPage : Fragment() {
                 isHotspotToggling = false
                 if (_binding == null || !isAdded) return@withContext
                 hotspotState = latestHotspot
-                applyHotspotIconUI()
+                applyHotspotButtonUI()
                 if (ok) {
-                    val tip = if (targetOn) "已开启热点共享代理" else "已关闭热点共享代理"
+                    val tip = if (targetOn) "已开启热点代理" else "已关闭热点代理"
                     Toast.makeText(context, tip, Toast.LENGTH_SHORT).show()
                 } else {
                     Toast.makeText(context, "操作失败，请检查 Root 权限", Toast.LENGTH_SHORT).show()
@@ -575,9 +517,13 @@ class WifiConfPage : Fragment() {
     private fun unregisterRealtimeNetworkCallbacks() {
         val appCtx = context?.applicationContext ?: return
         val cm = appCtx.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return
-        networkCallback?.let { cb -> runCatching { cm.unregisterNetworkCallback(cb) } }
+        networkCallback?.let { cb ->
+            runCatching { cm.unregisterNetworkCallback(cb) }
+        }
         networkCallback = null
-        transportCallback?.let { cb -> runCatching { cm.unregisterNetworkCallback(cb) } }
+        transportCallback?.let { cb ->
+            runCatching { cm.unregisterNetworkCallback(cb) }
+        }
         transportCallback = null
     }
 
@@ -586,7 +532,9 @@ class WifiConfPage : Fragment() {
         val appCtx = context?.applicationContext ?: return
         networkRefreshJob?.cancel()
         networkRefreshJob = viewLifecycleOwner.lifecycleScope.launch(Dispatchers.IO) {
-            if (delayMs > 0L) delay(delayMs)
+            if (delayMs > 0L) {
+                delay(delayMs)
+            }
             val latestNet = probeCurrentNetworkState(appCtx)
             val latestHotspot = probeHotspotState()
             withContext(Dispatchers.Main) {
@@ -594,7 +542,7 @@ class WifiConfPage : Fragment() {
                 netState = latestNet
                 hotspotState = latestHotspot
                 applyNetworkHeaderUI()
-                applyHotspotIconUI()
+                applyHotspotButtonUI()
                 recomputeHighlightAndNotify()
             }
         }
@@ -610,7 +558,10 @@ class WifiConfPage : Fragment() {
         ).exec().out
         val lockOn = out.any { it.trim() == "LOCK_ON" }
         val cfgLine = out.firstOrNull { it.startsWith("CFG=") }?.removePrefix("CFG=")?.trim().orEmpty()
-        return HotspotState(lockExists = lockOn, configFixedOn = cfgLine == "true")
+        return HotspotState(
+            lockExists = lockOn,
+            configFixedOn = cfgLine == "true"
+        )
     }
 
     private fun probeCurrentNetworkState(appCtx: Context): NetProbeState {
@@ -635,14 +586,22 @@ class WifiConfPage : Fragment() {
         }
 
         if (isWifiActive && (rawSsid.isNotEmpty() || rawBssid.isNotEmpty() || hasWifiCap || routeDev.startsWith("wlan"))) {
-            return NetProbeState(kind = NetKind.WIFI, ssid = rawSsid, bssid = rawBssid)
+            return NetProbeState(
+                kind = NetKind.WIFI,
+                ssid = rawSsid,
+                bssid = rawBssid
+            )
         }
 
         val plmn = probeDefaultDataPlmn(appCtx)
         val hasCellular = isCellRoute || hasCellCap || plmn.isNotEmpty()
         if (hasCellular) {
             val (carrier, label) = mapPlmnToCarrier(plmn)
-            return NetProbeState(kind = NetKind.CELLULAR, cellCarrier = carrier, cellLabel = label)
+            return NetProbeState(
+                kind = NetKind.CELLULAR,
+                cellCarrier = carrier,
+                cellLabel = label
+            )
         }
 
         return NetProbeState(kind = NetKind.NONE)
@@ -688,6 +647,9 @@ class WifiConfPage : Fragment() {
         return Triple(routeDev, ssid, bssid)
     }
 
+    /**
+     * 优先通过 Android SubscriptionManager/TelephonyManager 精准读取默认数据卡 PLMN，失败回退 Root Shell
+     */
     private fun probeDefaultDataPlmn(appCtx: Context): String {
         val sysPlmn = runCatching {
             val subId = SubscriptionManager.getDefaultDataSubscriptionId()
@@ -753,15 +715,20 @@ class WifiConfPage : Fragment() {
         return digits
     }
 
-    private fun mapPlmnToCarrier(plmn: String): Pair<String, String> = when (plmn) {
-        "46000", "46002", "46004", "46007", "46008" -> "mobile" to "中国移动"
-        "46001", "46006", "46009" -> "unicom" to "中国联通"
-        "46003", "46005", "46011" -> "telecom" to "中国电信"
-        "46015" -> "broadnet" to "中国广电"
-        "" -> "" to "移动数据"
-        else -> "other_$plmn" to "其他运营商 ($plmn)"
+    private fun mapPlmnToCarrier(plmn: String): Pair<String, String> {
+        return when (plmn) {
+            "46000", "46002", "46004", "46007", "46008" -> "mobile" to "中国移动"
+            "46001", "46006", "46009" -> "unicom" to "中国联通"
+            "46003", "46005", "46011" -> "telecom" to "中国电信"
+            "46015" -> "broadnet" to "中国广电"
+            "" -> "" to "移动数据"
+            else -> "other_$plmn" to "其他运营商 ($plmn)"
+        }
     }
 
+    /**
+     * 按模块实际匹配优先级唯一计算当前生效规则下标（BSSID 精确 > SSID 精确 > SSID 最长前缀 > 精确 cell: > cell:any）
+     */
     private fun resolveActiveRuleIndex(): Int {
         if (displayedRules.isEmpty()) return -1
         return when (netState.kind) {
@@ -773,6 +740,8 @@ class WifiConfPage : Fragment() {
                 if (netState.ssid.isNotEmpty()) {
                     val exactIdx = displayedRules.indexOfFirst { it.key.equals(netState.ssid, ignoreCase = true) }
                     if (exactIdx >= 0) return exactIdx
+
+                    // 第 3 优先级：不区分大小写的 SSID 前缀匹配（排除 cell:* 与 MAC BSSID，多条命中取最长前缀）
                     var bestIdx = -1
                     var bestLen = 0
                     for (i in displayedRules.indices) {
@@ -810,7 +779,7 @@ class WifiConfPage : Fragment() {
     private fun addOrUpdateRule() {
         val key = binding.etMatchKey.text.toString().trim()
         if (key.isEmpty()) {
-            Toast.makeText(context, "请先输入 Wi-Fi 名称、BSSID 或运营商规则", Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, "请先输入 SSID / BSSID 或 cell:规则", Toast.LENGTH_SHORT).show()
             return
         }
         val action = WifiAction.entries[binding.spAction.selectedItemPosition]
@@ -823,7 +792,7 @@ class WifiConfPage : Fragment() {
         }
 
         if (action == WifiAction.NODE && target.isEmpty()) {
-            Toast.makeText(context, "切换节点需要填写目标节点", Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, "切换节点需要填写目标节点 (如 PROXY:Tencent)", Toast.LENGTH_SHORT).show()
             return
         }
 
@@ -835,10 +804,10 @@ class WifiConfPage : Fragment() {
             existing.action = action
             existing.target = target
             existing.remark = remark
-            Toast.makeText(context, "已更新规则，点击「保存」即可生效", Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, "已更新规则，点击右上角保存生效", Toast.LENGTH_SHORT).show()
         } else {
             allLines.add(ConfLine.Rule(key, action, target, remark))
-            Toast.makeText(context, "已添加规则，点击「保存」即可生效", Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, "已添加规则，点击右上角保存生效", Toast.LENGTH_SHORT).show()
         }
 
         if (target.isNotEmpty() && targetCandidates.add(target)) {
@@ -886,7 +855,9 @@ class WifiConfPage : Fragment() {
 
     private fun collectTargetsFromParsed(lines: List<ConfLine>) {
         lines.filterIsInstance<ConfLine.Rule>().forEach { rule ->
-            if (rule.target.isNotEmpty()) targetCandidates.add(rule.target)
+            if (rule.target.isNotEmpty()) {
+                targetCandidates.add(rule.target)
+            }
         }
     }
 
@@ -907,7 +878,7 @@ class WifiConfPage : Fragment() {
                 if (_binding == null || !isAdded) return@withContext
                 hotspotState = latestHotspot
                 netState = latestNet
-                applyHotspotIconUI()
+                applyHotspotButtonUI()
                 applyNetworkHeaderUI()
                 allLines.clear()
                 allLines.addAll(parsed)
@@ -935,7 +906,7 @@ class WifiConfPage : Fragment() {
                     binding.etRemark.setText("")
                     refreshRuleList()
                     updateTargetAdapter()
-                    Toast.makeText(context, "已恢复基准规则，0.5 秒后热生效", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(context, "已恢复基准 network.conf，0.5 秒后热生效", Toast.LENGTH_SHORT).show()
                 } else {
                     Toast.makeText(context, "重置失败，请检查 Root 权限", Toast.LENGTH_SHORT).show()
                 }
@@ -959,9 +930,9 @@ class WifiConfPage : Fragment() {
                     collectTargetsFromParsed(parsed)
                     refreshRuleList()
                     updateTargetAdapter()
-                    Toast.makeText(context, "已将当前配置保存为最新重置基准", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(context, "已将当前 network.conf 设为最新重置基准", Toast.LENGTH_SHORT).show()
                 } else {
-                    Toast.makeText(context, "当前配置为空或读取失败", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(context, "当前 network.conf 为空或读取失败", Toast.LENGTH_SHORT).show()
                 }
             }
         }
@@ -995,7 +966,9 @@ class WifiConfPage : Fragment() {
                         val allArr = obj.optJSONArray("all") ?: continue
                         for (i in 0 until allArr.length()) {
                             val node = allArr.optString(i).trim()
-                            if (node.isNotEmpty()) fetched.add("$groupName:$node")
+                            if (node.isNotEmpty()) {
+                                fetched.add("$groupName:$node")
+                            }
                         }
                     }
                 }
@@ -1081,7 +1054,7 @@ class WifiConfPage : Fragment() {
             val tvKey: TextView,
             val tvRemark: TextView,
             val tvBadge: TextView,
-            val btnDelete: ImageButton,
+            val tvDelete: TextView,
             val divider: View
         ) : RecyclerView.ViewHolder(root)
 
@@ -1098,12 +1071,11 @@ class WifiConfPage : Fragment() {
                 )
             }
 
-            // 左侧容器预留 8dp + 胶囊内边距 8dp，确保生效与未生效行文字垂直对齐零位移
+            // 方案 1：取消左侧胶囊占用与边框，直接从 14dp 基准线干净对齐
             val row = LinearLayout(ctx).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                minimumHeight = dpInt(54f)
-                setPadding(dpInt(8f), dpInt(8f), dpInt(6f), dpInt(8f))
+                setPadding(dpInt(14f), dpInt(10f), dpInt(8f), dpInt(10f))
                 val outValue = TypedValue()
                 ctx.theme.resolveAttribute(android.R.attr.selectableItemBackground, outValue, true)
                 setBackgroundResource(outValue.resourceId)
@@ -1115,12 +1087,11 @@ class WifiConfPage : Fragment() {
             }
 
             val tvKey = TextView(ctx).apply {
-                setTextColor(ContextCompat.getColor(ctx, R.color.text_primary))
-                textSize = 14.5f
+                setTextColor(0xFF1C1C1E.toInt())
+                textSize = 14f
                 setTypeface(null, Typeface.BOLD)
                 maxLines = 1
                 ellipsize = TextUtils.TruncateAt.END
-                setPadding(dpInt(8f), dpInt(2.5f), dpInt(8f), dpInt(2.5f))
                 layoutParams = LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT,
                     ViewGroup.LayoutParams.WRAP_CONTENT
@@ -1128,11 +1099,10 @@ class WifiConfPage : Fragment() {
             }
 
             val tvRemark = TextView(ctx).apply {
-                setTextColor(ContextCompat.getColor(ctx, R.color.text_secondary))
-                textSize = 12f
+                setTextColor(0xFF6B7280.toInt())
+                textSize = 11.5f
                 maxLines = 1
                 ellipsize = TextUtils.TruncateAt.END
-                setPadding(dpInt(8f), 0, dpInt(8f), 0)
                 layoutParams = LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT,
                     ViewGroup.LayoutParams.WRAP_CONTENT
@@ -1145,7 +1115,7 @@ class WifiConfPage : Fragment() {
             leftCol.addView(tvRemark)
 
             val tvBadge = TextView(ctx).apply {
-                textSize = 11.5f
+                textSize = 11f
                 setTypeface(null, Typeface.BOLD)
                 setPadding(dpInt(9f), dpInt(4f), dpInt(9f), dpInt(4f))
                 layoutParams = LinearLayout.LayoutParams(
@@ -1156,61 +1126,53 @@ class WifiConfPage : Fragment() {
                 }
             }
 
-            val btnDelete = ImageButton(ctx).apply {
-                setImageResource(R.drawable.ic_delete)
-                contentDescription = ctx.getString(R.string.cd_delete_rule)
-                scaleType = ImageView.ScaleType.CENTER_INSIDE
-                setPadding(dpInt(12f), dpInt(12f), dpInt(12f), dpInt(12f))
-                val outVal = TypedValue()
-                ctx.theme.resolveAttribute(android.R.attr.selectableItemBackgroundBorderless, outVal, true)
-                setBackgroundResource(outVal.resourceId)
-                layoutParams = LinearLayout.LayoutParams(dpInt(44f), dpInt(44f)).apply {
-                    marginStart = dpInt(2f)
+            val tvDelete = TextView(ctx).apply {
+                text = "×"
+                textSize = 18f
+                setTextColor(0xFF9CA3AF.toInt())
+                gravity = Gravity.CENTER
+                layoutParams = LinearLayout.LayoutParams(dpInt(34f), dpInt(34f)).apply {
+                    marginStart = dpInt(4f)
                 }
             }
 
             val divider = View(ctx).apply {
-                setBackgroundColor(ContextCompat.getColor(ctx, R.color.divider_hairline))
+                setBackgroundColor(0xFFF3F4F6.toInt())
                 layoutParams = LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT,
-                    dpInt(0.8f).coerceAtLeast(1)
+                    dpInt(1f)
                 ).apply {
-                    marginStart = dpInt(16f)
-                    marginEnd = dpInt(16f)
+                    marginStart = dpInt(14f)
+                    marginEnd = dpInt(14f)
                 }
             }
 
             row.addView(leftCol)
             row.addView(tvBadge)
-            row.addView(btnDelete)
+            row.addView(tvDelete)
             container.addView(row)
             container.addView(divider)
-            return VH(container, tvKey, tvRemark, tvBadge, btnDelete, divider)
+            return VH(container, tvKey, tvRemark, tvBadge, tvDelete, divider)
         }
 
         override fun getItemCount(): Int = displayedRules.size
 
         override fun onBindViewHolder(holder: VH, position: Int) {
-            val ctx = holder.root.context
-            val dp = ctx.resources.displayMetrics.density
-            fun dpInt(v: Float) = (v * dp).toInt()
             val rule = displayedRules[position]
+            val dp = holder.root.resources.displayMetrics.density
+            fun dpInt(v: Float) = (v * dp).toInt()
+            val strokePx = dpInt(1f).coerceAtLeast(1)
             val isActive = position == activeRuleIndex
+            val dark = isDarkMode()
+            val emeraldText = if (dark) 0xFF34D399.toInt() else 0xFF059669.toInt()
 
             holder.tvKey.text = rule.key
-            if (isActive) {
-                holder.tvKey.setTextColor(ContextCompat.getColor(ctx, R.color.signal_active_text))
-                holder.tvKey.background = UiKit.pillDrawable(
-                    ctx,
-                    R.color.signal_active_bg,
-                    R.color.signal_active_stroke,
-                    radiusDp = 999f
-                )
-            } else {
-                holder.tvKey.setTextColor(ContextCompat.getColor(ctx, R.color.text_primary))
-                holder.tvKey.background = null
-            }
-            holder.tvKey.setPadding(dpInt(8f), dpInt(2.5f), dpInt(8f), dpInt(2.5f))
+            // 方案 1：取消左侧胶囊底与描边，生效行左侧上下两行文本统一使用翡翠绿
+            holder.tvKey.background = null
+            holder.tvKey.setPadding(0, 0, 0, 0)
+            holder.tvKey.setTextColor(
+                if (isActive) emeraldText else if (dark) 0xFFF5F5F7.toInt() else 0xFF1C1C1E.toInt()
+            )
 
             if (rule.remark.isNotEmpty()) {
                 holder.tvRemark.visibility = View.VISIBLE
@@ -1218,6 +1180,10 @@ class WifiConfPage : Fragment() {
             } else {
                 holder.tvRemark.visibility = View.GONE
             }
+            holder.tvRemark.setTextColor(
+                if (isActive) emeraldText else if (dark) 0xFF9CA3AF.toInt() else 0xFF6B7280.toInt()
+            )
+            holder.tvRemark.setPadding(0, 0, 0, 0)
 
             val badgeText = if (rule.action.needTarget && rule.target.isNotEmpty()) {
                 "${rule.action.shortLabel} · ${rule.target.substringAfter(':')}"
@@ -1225,29 +1191,43 @@ class WifiConfPage : Fragment() {
                 rule.action.shortLabel
             }
             holder.tvBadge.text = badgeText
-
             if (isActive) {
-                holder.tvBadge.setTextColor(ContextCompat.getColor(ctx, R.color.signal_active_text))
-                holder.tvBadge.background = UiKit.pillDrawable(
-                    ctx,
-                    R.color.signal_active_bg,
-                    R.color.signal_active_stroke,
-                    radiusDp = 999f
-                )
+                holder.tvBadge.setTextColor(if (dark) 0xFF6EE7B7.toInt() else 0xFF0F766E.toInt())
+                holder.tvBadge.background = GradientDrawable().apply {
+                    setColor(if (dark) 0xFF064E3B.toInt() else 0xFFECFDF5.toInt())
+                    cornerRadius = 999f * dp
+                    setStroke(strokePx, 0xFF10B981.toInt())
+                }
             } else {
-                holder.tvBadge.setTextColor(ContextCompat.getColor(ctx, rule.action.textColorRes))
-                holder.tvBadge.background = UiKit.pillDrawable(
-                    ctx,
-                    rule.action.bgColorRes,
-                    null,
-                    radiusDp = 999f
-                )
+                val inactiveBadgeText = if (dark) {
+                    when (rule.action) {
+                        WifiAction.NODE -> 0xFF60A5FA.toInt()
+                        WifiAction.DIRECT -> 0xFF4ADE80.toInt()
+                        WifiAction.GLOBAL -> 0xFFC084FC.toInt()
+                        WifiAction.RULE -> 0xFFD1D5DB.toInt()
+                        WifiAction.AUTO_ISP -> 0xFF2DD4BF.toInt()
+                    }
+                } else {
+                    rule.action.textColor
+                }
+                val inactiveBadgeBg = if (dark) {
+                    (inactiveBadgeText and 0x00FFFFFF) or 0x26000000
+                } else {
+                    rule.action.bgColor
+                }
+                holder.tvBadge.setTextColor(inactiveBadgeText)
+                holder.tvBadge.background = GradientDrawable().apply {
+                    setColor(inactiveBadgeBg)
+                    cornerRadius = 999f * dp
+                }
             }
             holder.tvBadge.setPadding(dpInt(9f), dpInt(4f), dpInt(9f), dpInt(4f))
 
+            holder.tvDelete.setTextColor(if (dark) 0xFF6E6E73.toInt() else 0xFF9CA3AF.toInt())
+            holder.divider.setBackgroundColor(if (dark) 0xFF2C2C2E.toInt() else 0xFFEFEFF4.toInt())
             holder.divider.visibility = if (position == displayedRules.lastIndex) View.GONE else View.VISIBLE
             holder.root.getChildAt(0).setOnClickListener { onItemClick(rule) }
-            holder.btnDelete.setOnClickListener { onDeleteClick(rule) }
+            holder.tvDelete.setOnClickListener { onDeleteClick(rule) }
         }
     }
 

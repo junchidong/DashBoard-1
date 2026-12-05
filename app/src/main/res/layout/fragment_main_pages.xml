@@ -1,26 +1,27 @@
 <?xml version="1.0" encoding="utf-8"?>
-<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
+    android:orientation="vertical"
     tools:context=".MainPage">
 
     <com.dashboard.kotlin.SmoothLogPager
         android:id="@+id/viewPager"
         android:layout_width="match_parent"
-        android:layout_height="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
         android:scrollbars="none" />
 
-    <!-- 极简底部三页分页指示器：第 0 页留白，第 1 页命令行日志，第 2 页内核日志 -->
     <LinearLayout
         android:id="@+id/pager_dots"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:layout_gravity="bottom|center_horizontal"
-        android:layout_marginBottom="4dp"
+        android:layout_gravity="center_horizontal"
         android:gravity="center"
-        android:importantForAccessibility="noHideDescendants"
-        android:orientation="horizontal">
+        android:orientation="horizontal"
+        android:paddingTop="6dp"
+        android:paddingBottom="8dp">
 
         <View
             android:id="@+id/dot_0"
@@ -40,4 +41,4 @@
             android:layout_height="6dp" />
     </LinearLayout>
 
-</FrameLayout>
+</LinearLayout>
