@@ -5,5 +5,4 @@
     android:paddingTop="1dp"
     android:paddingBottom="1dp"
     android:textColor="#111827"
-    android:textSize="13sp"
-    android:typeface="monospace" />
+    android:textSize="13sp" />
