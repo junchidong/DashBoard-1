@@ -1,11 +1,13 @@
 package com.dashboard.kotlin
 
+import android.graphics.Canvas
+import android.graphics.Paint
 import android.graphics.Typeface
 import android.text.SpannableStringBuilder
 import android.text.Spanned
 import android.text.style.ForegroundColorSpan
+import android.text.style.ReplacementSpan
 import android.text.style.StyleSpan
-import android.text.style.TabStopSpan
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
@@ -49,9 +51,10 @@ class KernelLogController(
     val rootView: View get() = binding.root
 
     private val density = parent.context.resources.displayMetrics.density
-    // 15sp + textAppearanceHeadline6 下，适配无空格 [14:08:47] 的级别列与正文列垂直基准线
-    private val infoTabStopPx = (86f * density).roundToInt()
-    private val payloadTabStopPx = (124f * density).roundToInt()
+    // 严格垂直列坐标（15sp + Headline6，适配无空格 [14:23:01]）
+    private val infoColumnPx = 88f * density
+    private val payloadColumnPx = 148f * density
+    private val minGapPx = 6f * density
 
     private val logAdapter = DirectLogAdapter()
     private val logLayoutManager = LinearLayoutManager(parent.context).apply {
@@ -313,27 +316,87 @@ class KernelLogController(
             val tsPrefix = tsMatch.value.trimEnd()
             val restPayload = payload.substring(tsMatch.range.last + 1).trimStart()
             sb.append(tsPrefix)
+
+            val tab1Start = sb.length
             sb.append('\t')
+            sb.setSpan(
+                ExactTabSpan(infoColumnPx, minGapPx),
+                tab1Start,
+                sb.length,
+                Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+            )
 
             val typeStart = sb.length
             sb.append(type)
             sb.setSpan(ForegroundColorSpan(color), typeStart, sb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
             sb.setSpan(StyleSpan(Typeface.BOLD), typeStart, sb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
 
+            val tab2Start = sb.length
             sb.append('\t')
+            sb.setSpan(
+                ExactTabSpan(payloadColumnPx, minGapPx),
+                tab2Start,
+                sb.length,
+                Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+            )
+
             sb.append(restPayload)
-            sb.setSpan(TabStopSpan.Standard(infoTabStopPx), 0, sb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-            sb.setSpan(TabStopSpan.Standard(payloadTabStopPx), 0, sb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         } else {
             sb.append(type)
             sb.setSpan(ForegroundColorSpan(color), 0, type.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
             sb.setSpan(StyleSpan(Typeface.BOLD), 0, type.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+
+            val tabStart = sb.length
             sb.append('\t')
+            sb.setSpan(
+                ExactTabSpan(payloadColumnPx, minGapPx),
+                tabStart,
+                sb.length,
+                Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+            )
             sb.append(payload)
-            sb.setSpan(TabStopSpan.Standard(payloadTabStopPx), 0, sb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         }
 
         return LogLineItem(id = nextLogId++, raw = rawLog, formatted = sb)
+    }
+
+    private class ExactTabSpan(
+        private val targetColumnPx: Float,
+        private val minGapPx: Float
+    ) : ReplacementSpan() {
+        override fun getSize(
+            paint: Paint,
+            text: CharSequence,
+            start: Int,
+            end: Int,
+            fm: Paint.FontMetricsInt?
+        ): Int {
+            if (fm != null) {
+                val pfm = paint.fontMetricsInt
+                fm.ascent = pfm.ascent
+                fm.descent = pfm.descent
+                fm.top = pfm.top
+                fm.bottom = pfm.bottom
+                fm.leading = pfm.leading
+            }
+            val currentX = paint.measureText(text, 0, start)
+            val width = (targetColumnPx - currentX).coerceAtLeast(minGapPx)
+            return width.roundToInt()
+        }
+
+        override fun draw(
+            canvas: Canvas,
+            text: CharSequence,
+            start: Int,
+            end: Int,
+            x: Float,
+            top: Int,
+            y: Int,
+            bottom: Int,
+            paint: Paint
+        ) {
+            // 仅占位推进横向坐标至 targetColumnPx，不绘制可见字符
+        }
     }
 
     companion object {
