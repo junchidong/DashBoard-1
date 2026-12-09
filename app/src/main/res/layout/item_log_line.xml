@@ -2,7 +2,8 @@
 <TextView xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:paddingTop="1dp"
-    android:paddingBottom="1dp"
+    android:fontFamily="sans-serif-medium"
+    android:paddingTop="1.5dp"
+    android:paddingBottom="1.5dp"
     android:textColor="#111827"
-    android:textSize="13sp" />
+    android:textSize="14sp" />
