@@ -5,6 +5,7 @@ import android.text.SpannableStringBuilder
 import android.text.Spanned
 import android.text.style.ForegroundColorSpan
 import android.text.style.StyleSpan
+import android.text.style.TabStopSpan
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
@@ -36,6 +37,7 @@ import okhttp3.WebSocket
 import okhttp3.WebSocketListener
 import org.json.JSONObject
 import java.util.concurrent.TimeUnit
+import kotlin.math.roundToInt
 
 @OptIn(DelicateCoroutinesApi::class)
 class KernelLogController(
@@ -45,6 +47,11 @@ class KernelLogController(
 ) {
     private val binding = FragmentLogBinding.inflate(LayoutInflater.from(parent.context), parent, false)
     val rootView: View get() = binding.root
+
+    private val density = parent.context.resources.displayMetrics.density
+    // 适配无空格 [13:44:22]（tnum 等宽数字下约 68dp）的三列固定垂直基准线
+    private val infoTabStopPx = (74f * density).roundToInt()
+    private val payloadTabStopPx = (116f * density).roundToInt()
 
     private val logAdapter = DirectLogAdapter()
     private val logLayoutManager = LinearLayoutManager(parent.context).apply {
@@ -290,9 +297,6 @@ class KernelLogController(
         list
     }
 
-    /**
-     * 使用 org.json.JSONObject 零反射解析，彻底免疫 Release R8 混淆并自动解码 \u003e -> '>'
-     */
     private fun parseLogItem(rawLog: String): LogLineItem {
         val obj = runCatching { JSONObject(rawLog) }.getOrNull()
         val type = obj?.optString("type")?.takeIf { it.isNotBlank() } ?: "error"
@@ -304,11 +308,30 @@ class KernelLogController(
         val color = levelToColor[type] ?: COLOR_INFO
 
         val sb = SpannableStringBuilder()
-        sb.append(type)
-        sb.setSpan(ForegroundColorSpan(color), 0, type.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-        sb.setSpan(StyleSpan(Typeface.BOLD), 0, type.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-        sb.append('\u00A0')
-        sb.append(payload)
+        val tsMatch = reLeadingTimestamp.find(payload)
+        if (tsMatch != null) {
+            val tsPrefix = tsMatch.value.trimEnd()
+            val restPayload = payload.substring(tsMatch.range.last + 1).trimStart()
+            sb.append(tsPrefix)
+            sb.append('\t')
+
+            val typeStart = sb.length
+            sb.append(type)
+            sb.setSpan(ForegroundColorSpan(color), typeStart, sb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            sb.setSpan(StyleSpan(Typeface.BOLD), typeStart, sb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+
+            sb.append('\t')
+            sb.append(restPayload)
+            sb.setSpan(TabStopSpan.Standard(infoTabStopPx), 0, sb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            sb.setSpan(TabStopSpan.Standard(payloadTabStopPx), 0, sb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        } else {
+            sb.append(type)
+            sb.setSpan(ForegroundColorSpan(color), 0, type.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            sb.setSpan(StyleSpan(Typeface.BOLD), 0, type.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            sb.append('\t')
+            sb.append(payload)
+            sb.setSpan(TabStopSpan.Standard(payloadTabStopPx), 0, sb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
 
         return LogLineItem(id = nextLogId++, raw = rawLog, formatted = sb)
     }
@@ -320,6 +343,8 @@ class KernelLogController(
         private const val UI_REFRESH_INTERVAL_MS = 100L
         private const val BG_SYNC_INTERVAL_MS = 1000L
         private const val RECONNECT_DELAY_MS = 1500L
+
+        private val reLeadingTimestamp = Regex("^\\[[^\\]]+\\]\\s*")
 
         private const val COLOR_INFO = 0xFF58C3F2.toInt()
         private const val COLOR_WARN = 0xFFCC5ABB.toInt()
