@@ -49,9 +49,9 @@ class KernelLogController(
     val rootView: View get() = binding.root
 
     private val density = parent.context.resources.displayMetrics.density
-    // 适配无空格 [13:44:22]（tnum 等宽数字下约 68dp）的三列固定垂直基准线
-    private val infoTabStopPx = (74f * density).roundToInt()
-    private val payloadTabStopPx = (116f * density).roundToInt()
+    // 适配无空格 [13:44:22]（13sp 等宽字符下约 78dp）的三列固定垂直基准线
+    private val infoTabStopPx = (86f * density).roundToInt()
+    private val payloadTabStopPx = (132f * density).roundToInt()
 
     private val logAdapter = DirectLogAdapter()
     private val logLayoutManager = LinearLayoutManager(parent.context).apply {
