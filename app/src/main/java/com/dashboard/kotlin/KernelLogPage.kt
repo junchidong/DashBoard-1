@@ -51,7 +51,7 @@ class KernelLogController(
     val rootView: View get() = binding.root
 
     private val density = parent.context.resources.displayMetrics.density
-    // 15sp + Headline6 下：第 2 列（级别）与第 3 列（正文）固定垂直基准线
+    // 15sp + Headline6 + tnum + sans-serif-medium 下：第 2 列（级别）与第 3 列（正文）固定垂直基准线
     private val infoColumnPx = 88f * density
     private val payloadColumnPx = 148f * density
     private val minGapPx = 6f * density
@@ -300,6 +300,9 @@ class KernelLogController(
         list
     }
 
+    /**
+     * 使用 org.json.JSONObject 零反射解析，彻底免疫 Release R8 混淆并自动解码 \u003e -> '>'
+     */
     private fun parseLogItem(rawLog: String): LogLineItem {
         val obj = runCatching { JSONObject(rawLog) }.getOrNull()
         val type = obj?.optString("type")?.takeIf { it.isNotBlank() } ?: "error"
